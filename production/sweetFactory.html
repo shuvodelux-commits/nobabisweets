@@ -1,0 +1,1278 @@
+<!--
+  sweetFactory.html
+  Nobabi Sweets (নবাবী সুইটস) — Interactive Factory, Dispatch & 4-Way Damage UI
+  Reuses native ERP shell, authToken, serverCall, withLoader, showToast,
+  runConfirmedAction, and inherits the Royal Rose / Sweet Crimson rounded-button theme.
+-->
+
+<div class="toolbar">
+  <label style="font-size:12px; color:var(--color-text-muted);">From</label>
+  <input id="sfFrom" type="date" style="width:auto;">
+  <label style="font-size:12px; color:var(--color-text-muted);">To</label>
+  <input id="sfTo" type="date" style="width:auto;">
+  <button type="button" class="btn btn-primary" id="sfRunBtn">Run</button>
+  <button type="button" class="btn" id="sfTodayBtn">Today</button>
+  <button type="button" class="btn" id="sfMonthBtn">This Month</button>
+  <div class="toolbar-spacer"></div>
+  <button type="button" class="btn" id="sfSeedBtn">Seed Sweets &amp; 6 Doi</button>
+</div>
+
+<div class="tabs" id="sfTabBar">
+  <button type="button" class="tab-btn active" data-sftab="sfOverview"><span class="tab-label">Overview</span><span class="bn-hint">সারসংক্ষেপ</span></button>
+  <button type="button" class="tab-btn" data-sftab="sfSweets"><span class="tab-label">Sweets Factory</span><span class="bn-hint">মিষ্টি কারখানা</span></button>
+  <button type="button" class="tab-btn" data-sftab="sfDoi"><span class="tab-label">Doi Factory</span><span class="bn-hint">দই কারখানা</span></button>
+  <button type="button" class="tab-btn" data-sftab="sfDispatch"><span class="tab-label">Dispatch to Shop</span><span class="bn-hint">দোকানে ডিসপাস</span></button>
+  <button type="button" class="tab-btn" data-sftab="sfDamage"><span class="tab-label">Damage &amp; Loss</span><span class="bn-hint">কারখানা ও দোকান ড্যামেজ</span></button>
+</div>
+
+<!-- =================================================================
+     TAB 1: OVERVIEW
+     ================================================================= -->
+<div class="tab-panel" id="sfOverview">
+  <div class="stat-grid">
+    <div class="stat-card">
+      <div class="stat-label">Sweets Milk &amp; Chhana <span class="bn-hint">মিষ্টির দুধ ও ছানা</span></div>
+      <div class="stat-value" id="sfKpiSweetMilk">0 kg</div>
+      <div class="sf-kpi-sub" id="sfKpiSweetMilkSub">Chhana: 0 kg · Made: 0 kg</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Sweets Factory / Dispatched <span class="bn-hint">মিষ্টি কারখানা / দোকান</span></div>
+      <div class="stat-value" id="sfKpiSweetStock">0 / 0 kg</div>
+      <div class="sf-kpi-sub">Factory Left / Sent to Shop</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Doi Milk &amp; Pots <span class="bn-hint">দইয়ের দুধ ও হাড়ি</span></div>
+      <div class="stat-value" id="sfKpiDoiMilk">0 kg</div>
+      <div class="sf-kpi-sub" id="sfKpiDoiMilkSub">Pots Made: 0 pcs</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Doi Factory / Dispatched <span class="bn-hint">দই কারখানা / দোকান</span></div>
+      <div class="stat-value" id="sfKpiDoiStock">0 / 0 pcs</div>
+      <div class="sf-kpi-sub">Factory Pots / Sent to Shop</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Factory Inventory Value <span class="bn-hint">কারখানার মালের মূল্য</span></div>
+      <div class="stat-value" id="sfKpiFactoryVal">--</div>
+      <div class="sf-kpi-sub" id="sfKpiFactoryValSub">Milk + Sweets + Doi</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid var(--color-danger);">
+      <div class="stat-label">Factory Damage Loss <span class="bn-hint">কারখানায় নষ্ট</span></div>
+      <div class="stat-value" id="sfKpiFactoryDmg" style="color:var(--color-danger);">--</div>
+      <div class="sf-kpi-sub" id="sfKpiFactoryDmgSub">Milk Failed &amp; Factory Spoiled</div>
+    </div>
+    <div class="stat-card" style="border-left:4px solid var(--color-warning);">
+      <div class="stat-label">Shop Unsold Damage <span class="bn-hint">দোকানে নষ্ট</span></div>
+      <div class="stat-value" id="sfKpiShopDmg" style="color:var(--color-danger);">--</div>
+      <div class="sf-kpi-sub">Unsold Sweets &amp; Doi FIFO Write-Off</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:20px;">
+    <h3 style="font-size:14px; margin-bottom:10px;">6 Doi Pot Types Breakdown <span class="bn-hint" style="display:inline;">— দইয়ের হাড়ি অনুযায়ী হিসাব</span></h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Doi Pot Type</th>
+            <th class="num">Pots Made</th>
+            <th class="num">Factory Damaged</th>
+            <th class="num">Dispatched to Shop</th>
+            <th class="num">Factory Stock Left</th>
+          </tr>
+        </thead>
+        <tbody id="sfDoiTypeSummaryBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="font-size:14px; margin-bottom:10px;">Milk Purchases Ledger (Sweets &amp; Doi) <span class="bn-hint" style="display:inline;">— কারখানার দুধ ক্রয়ের তালিকা</span></h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID / Date</th>
+            <th>Side</th>
+            <th>Gwala / Supplier</th>
+            <th class="num">Mon / Kg</th>
+            <th class="num">Rate</th>
+            <th class="num">Total</th>
+            <th class="num">Used / Dmg / Rem</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="sfAllMilkBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="sfAllMilkEmpty" hidden>No milk purchases in this date range.</div>
+  </div>
+</div>
+
+<!-- =================================================================
+     TAB 2: SWEETS FACTORY (Milk -> Chhana -> Misti / Sandesh)
+     ================================================================= -->
+<div class="tab-panel" id="sfSweets" hidden>
+  <div class="sf-two-col">
+    <div class="card">
+      <div class="sf-card-head">
+        <h3 id="sfSwMilkTitle">1. Buy Sweets Milk <span class="bn-hint" style="display:inline;">— মিষ্টির দুধ ক্রয় (মণ × ৪০ = কেজি)</span></h3>
+        <button type="button" class="btn btn-sm" id="sfSwMilkCancelEdit" hidden>Cancel Edit</button>
+      </div>
+      <input type="hidden" id="sfSwMilkEditId">
+      <div class="form-grid">
+        <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfSwMilkDate" type="date"></div>
+        <div><label>Gwala / Supplier <span class="bn-hint">গোয়ালা</span></label><select id="sfSwMilkSupplier"></select></div>
+        <div><label>Mon (×40 = Kg) <span class="bn-hint">মণ</span></label><input id="sfSwMilkMon" type="number" min="0" step="0.01" placeholder="e.g. 4"></div>
+        <div><label>Milk Kg * <span class="bn-hint">দুধ কেজি</span></label><input id="sfSwMilkKg" type="number" min="0" step="0.01" placeholder="160"></div>
+        <div><label>Rate / Kg (৳) * <span class="bn-hint">কেজি দর</span></label><input id="sfSwMilkRate" type="number" min="0" step="0.01" placeholder="70"></div>
+        <div><label>Total Amount (৳) <span class="bn-hint">মোট টাকা</span></label><input id="sfSwMilkTotal" type="text" readonly></div>
+        <div><label>Paid Amount (৳) <span class="bn-hint">নগদ/ব্যাংক পরিশোধ</span></label><input id="sfSwMilkPaid" type="number" min="0" step="0.01" value="0"></div>
+        <div>
+          <label>Payment Method <span class="bn-hint">পেমেন্ট মাধ্যম</span></label>
+          <select id="sfSwMilkMethod">
+            <option value="Cash">Cash (নগদ)</option>
+            <option value="Bank">Bank (ব্যাংক)</option>
+            <option value="Mobile Banking">Mobile Banking (বিকাশ/নগদ)</option>
+            <option value="Due">Full Due (বাকি)</option>
+          </select>
+        </div>
+        <div id="sfSwMilkBankWrap" hidden><label>Bank / MFS Account</label><select id="sfSwMilkBank"></select></div>
+        <div class="full"><label>Notes <span class="bn-hint">নোট</span></label><input id="sfSwMilkNotes" type="text" placeholder="Morning / Evening delivery note"></div>
+      </div>
+      <div class="sf-actions-row">
+        <button type="button" class="btn btn-primary" id="sfSwMilkSaveBtn">Save Sweets Milk</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sf-card-head">
+        <h3 id="sfSwBatchTitle">2. Make Chhana &amp; Misti / Sandesh <span class="bn-hint" style="display:inline;">— ছানা ও মিষ্টি তৈরি</span></h3>
+        <button type="button" class="btn btn-sm" id="sfSwBatchCancelEdit" hidden>Cancel Edit</button>
+      </div>
+      <input type="hidden" id="sfSwBatchEditId">
+      <div class="form-grid">
+        <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfSwBatchDate" type="date"></div>
+        <div><label>Sweets Milk Batch <span class="bn-hint">মিষ্টির দুধের লট</span></label><select id="sfSwBatchMilk"></select></div>
+        <div><label>Milk Used (Kg) <span class="bn-hint">ব্যবহৃত দুধ কেজি</span></label><input id="sfSwBatchMilkKg" type="number" min="0" step="0.01" placeholder="160"></div>
+        <div><label>Chhana Made (Kg) <span class="bn-hint">ছানা কত কেজি হলো</span></label><input id="sfSwBatchChhana" type="number" min="0" step="0.01" placeholder="e.g. 30"></div>
+        <div><label>Sweet / Sandesh Item <span class="bn-hint">মিষ্টি / সন্দেশ</span></label><select id="sfSwBatchProduct"></select></div>
+        <div><label>Or Custom Sweet Name <span class="bn-hint">নতুন মিষ্টির নাম</span></label><input id="sfSwBatchCustomName" type="text" placeholder="Optional new item"></div>
+        <div><label>Misti Made (Kg) * <span class="bn-hint">তৈরি মিষ্টি কেজি</span></label><input id="sfSwBatchMadeKg" type="number" min="0" step="0.01" placeholder="e.g. 50"></div>
+        <div><label>Karigor Name <span class="bn-hint">কারিগর</span></label><input id="sfSwBatchKarigor" type="text" placeholder="Optional"></div>
+        <div class="full"><label>Notes <span class="bn-hint">নোট</span></label><input id="sfSwBatchNotes" type="text" placeholder="Optional"></div>
+      </div>
+      <div class="sf-actions-row">
+        <button type="button" class="btn btn-primary" id="sfSwBatchSaveBtn">Save Sweets Batch</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px;">
+    <h3 style="font-size:14px; margin-bottom:10px;">Sweets Factory Batches <span class="bn-hint" style="display:inline;">— কারখানায় তৈরি মিষ্টির হিসাব</span></h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Batch / Date</th>
+            <th>Milk Used / Cost</th>
+            <th class="num">Chhana Kg</th>
+            <th>Sweet / Sandesh</th>
+            <th class="num">Made Kg</th>
+            <th class="num">Factory Dmg</th>
+            <th class="num">Dispatched</th>
+            <th class="num">Factory Left</th>
+            <th class="num">Unit Cost</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="sfSweetBatchBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="sfSweetBatchEmpty" hidden>No sweets batches in this date range.</div>
+  </div>
+</div>
+
+<!-- =================================================================
+     TAB 3: DOI FACTORY (Doi Milk + Evening/Night 6-Pot Karigor Entry)
+     ================================================================= -->
+<div class="tab-panel" id="sfDoi" hidden>
+  <div class="sf-two-col">
+    <div class="card">
+      <div class="sf-card-head">
+        <h3 id="sfDoiMilkTitle">1. Buy Doi Milk <span class="bn-hint" style="display:inline;">— দইয়ের দুধ ক্রয় (মণ × ৪০ = কেজি)</span></h3>
+        <button type="button" class="btn btn-sm" id="sfDoiMilkCancelEdit" hidden>Cancel Edit</button>
+      </div>
+      <input type="hidden" id="sfDoiMilkEditId">
+      <div class="form-grid">
+        <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfDoiMilkDate" type="date"></div>
+        <div><label>Gwala / Supplier <span class="bn-hint">গোয়ালা</span></label><select id="sfDoiMilkSupplier"></select></div>
+        <div><label>Mon (×40 = Kg) <span class="bn-hint">মণ</span></label><input id="sfDoiMilkMon" type="number" min="0" step="0.01" placeholder="e.g. 2"></div>
+        <div><label>Doi Milk Kg * <span class="bn-hint">দইয়ের দুধ কেজি</span></label><input id="sfDoiMilkKg" type="number" min="0" step="0.01" placeholder="80"></div>
+        <div><label>Rate / Kg (৳) * <span class="bn-hint">কেজি দর</span></label><input id="sfDoiMilkRate" type="number" min="0" step="0.01" placeholder="70"></div>
+        <div><label>Total Amount (৳) <span class="bn-hint">মোট টাকা</span></label><input id="sfDoiMilkTotal" type="text" readonly></div>
+        <div><label>Paid Amount (৳) <span class="bn-hint">নগদ/ব্যাংক পরিশোধ</span></label><input id="sfDoiMilkPaid" type="number" min="0" step="0.01" value="0"></div>
+        <div>
+          <label>Payment Method <span class="bn-hint">পেমেন্ট মাধ্যম</span></label>
+          <select id="sfDoiMilkMethod">
+            <option value="Cash">Cash (নগদ)</option>
+            <option value="Bank">Bank (ব্যাংক)</option>
+            <option value="Mobile Banking">Mobile Banking (বিকাশ/নগদ)</option>
+            <option value="Due">Full Due (বাকি)</option>
+          </select>
+        </div>
+        <div id="sfDoiMilkBankWrap" hidden><label>Bank / MFS Account</label><select id="sfDoiMilkBank"></select></div>
+        <div class="full"><label>Notes <span class="bn-hint">নোট</span></label><input id="sfDoiMilkNotes" type="text" placeholder="Optional"></div>
+      </div>
+      <div class="sf-actions-row">
+        <button type="button" class="btn btn-primary" id="sfDoiMilkSaveBtn">Save Doi Milk</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sf-card-head">
+        <h3 id="sfDoiBatchTitle">2. Karigor Doi Pots Entry <span class="bn-hint" style="display:inline;">— বিকাল/রাতে কারিগরের হাড়ি এন্ট্রি</span></h3>
+        <button type="button" class="btn btn-sm" id="sfDoiBatchCancelEdit" hidden>Cancel Edit</button>
+      </div>
+      <input type="hidden" id="sfDoiBatchEditId">
+      <div class="form-grid">
+        <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfDoiBatchDate" type="date"></div>
+        <div>
+          <label>Shift <span class="bn-hint">শিফট</span></label>
+          <select id="sfDoiBatchShift">
+            <option value="Evening">Evening (বিকাল / সন্ধ্যা)</option>
+            <option value="Night">Night (রাত)</option>
+          </select>
+        </div>
+        <div><label>Doi Milk Batch <span class="bn-hint">দইয়ের দুধের লট</span></label><select id="sfDoiBatchMilk"></select></div>
+        <div><label>Milk Used (Kg) <span class="bn-hint">ব্যবহৃত দুধ কেজি</span></label><input id="sfDoiBatchMilkKg" type="number" min="0" step="0.01" placeholder="80"></div>
+        <div><label>Karigor Name <span class="bn-hint">কারিগর</span></label><input id="sfDoiBatchKarigor" type="text" placeholder="Karigor name"></div>
+        <div><label>Notes <span class="bn-hint">নোট</span></label><input id="sfDoiBatchNotes" type="text" placeholder="Optional"></div>
+      </div>
+
+      <!-- Multi-pot 6-type grid (new entry) -->
+      <div id="sfDoiMultiPotWrap" class="sf-pot-grid">
+        <div class="sf-pot-grid-title">Fill pots made across Doi types <span class="bn-hint" style="display:inline;">— কোন দই কত হাড়ি ভরলো (খালি রাখলে বাদ যাবে)</span></div>
+        <div class="form-grid" id="sfDoiPotInputs"></div>
+      </div>
+
+      <!-- Single-pot fields (edit existing Doi batch) -->
+      <div id="sfDoiSingleEditWrap" class="form-grid" hidden style="margin-top:8px;">
+        <div><label>Doi Type <span class="bn-hint">দইয়ের ধরন</span></label><select id="sfDoiEditType"></select></div>
+        <div><label>Pots Made <span class="bn-hint">হাড়ি সংখ্যা</span></label><input id="sfDoiEditPots" type="number" min="0" step="1"></div>
+      </div>
+
+      <div class="sf-actions-row">
+        <button type="button" class="btn btn-primary" id="sfDoiBatchSaveBtn">Save Doi Pots</button>
+        <button type="button" class="btn btn-danger" id="sfDoiNotSetBtn" title="Mark selected Doi milk batch as completely damaged (Doi did not set)">Doi Not Set — Full Milk Damage</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px;">
+    <h3 style="font-size:14px; margin-bottom:10px;">Doi Factory Batches <span class="bn-hint" style="display:inline;">— কারখানায় তৈরি দইয়ের হাড়ির হিসাব</span></h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Batch / Date / Shift</th>
+            <th>Milk Used / Cost</th>
+            <th>Doi Pot Type</th>
+            <th>Karigor</th>
+            <th class="num">Pots Made</th>
+            <th class="num">Factory Dmg</th>
+            <th class="num">Dispatched</th>
+            <th class="num">Factory Left</th>
+            <th class="num">Cost / Pot</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="sfDoiBatchBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="sfDoiBatchEmpty" hidden>No Doi batches in this date range.</div>
+  </div>
+</div>
+
+<!-- =================================================================
+     TAB 4: DISPATCH FACTORY -> SHOP (POS READY)
+     ================================================================= -->
+<div class="tab-panel" id="sfDispatch" hidden>
+  <div class="card" style="margin-bottom:20px;">
+    <h3 style="font-size:14px; margin-bottom:10px;">Dispatch Finished Goods from Factory to Shop <span class="bn-hint" style="display:inline;">— কারখানা থেকে দোকানে ডিসপাস (সেলের জন্য প্রস্তুত)</span></h3>
+    <div class="form-grid">
+      <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfDispDate" type="date"></div>
+      <div>
+        <label>Section <span class="bn-hint">সেকশন</span></label>
+        <select id="sfDispSide">
+          <option value="Sweets">Sweets (মিষ্টি — Kg)</option>
+          <option value="Doi">Doi (দই — Pots / Pcs)</option>
+        </select>
+      </div>
+      <div class="full"><label>Select Factory Batch (Available Stock) <span class="bn-hint">কারখানার ব্যাচ সিলেক্ট করুন</span></label><select id="sfDispBatch"></select></div>
+      <div><label id="sfDispQtyLabel">Dispatch Qty (Kg) *</label><input id="sfDispQty" type="number" min="0" step="0.01" placeholder="0"></div>
+      <div><label>Notes <span class="bn-hint">নোট</span></label><input id="sfDispNotes" type="text" placeholder="Sent to main showroom"></div>
+    </div>
+    <div class="sf-actions-row">
+      <button type="button" class="btn btn-primary" id="sfDispSaveBtn">Dispatch to Shop (POS Ready)</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="font-size:14px; margin-bottom:10px;">Factory -> Shop Dispatch History <span class="bn-hint" style="display:inline;">— দোকানে পাঠানো ডিসপাস তালিকা</span></h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Dispatch ID / Date</th>
+            <th>Side</th>
+            <th>Batch</th>
+            <th>Item / Doi Type</th>
+            <th class="num">Qty</th>
+            <th class="num">Unit Cost</th>
+            <th class="num">Total Cost</th>
+            <th>Shop FIFO Lot</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="sfDispatchBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="sfDispatchEmpty" hidden>No dispatches recorded in this date range.</div>
+  </div>
+</div>
+
+<!-- =================================================================
+     TAB 5: 4-WAY DAMAGE & SPOILAGE (Factory Doi/Sweets + Shop Doi/Sweets)
+     ================================================================= -->
+<div class="tab-panel" id="sfDamage" hidden>
+  <div class="sf-two-col">
+    <!-- Factory Damage -->
+    <div class="card" style="border-top:4px solid var(--color-danger);">
+      <h3 style="font-size:14px; margin-bottom:10px;">Factory Damage <span class="bn-hint" style="display:inline;">— কারখানায় নষ্ট (দুধ/দই জমেনি/মিষ্টি নষ্ট)</span></h3>
+      <div class="form-grid">
+        <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfFDmgDate" type="date"></div>
+        <div>
+          <label>Side <span class="bn-hint">সেকশন</span></label>
+          <select id="sfFDmgSide">
+            <option value="Doi">Doi (দই)</option>
+            <option value="Sweets">Sweets (মিষ্টি)</option>
+          </select>
+        </div>
+        <div class="full">
+          <label>Damage Stage <span class="bn-hint">কী নষ্ট হয়েছে?</span></label>
+          <select id="sfFDmgStage">
+            <option value="Raw_Milk_Failed">Raw Milk / Batch Failed (e.g. 80 kg Doi milk not set / milk spoiled)</option>
+            <option value="Factory_Finished">Finished Factory Stock (Misti Kg or Doi Pots ruined before dispatch)</option>
+          </select>
+        </div>
+        <div class="full"><label id="sfFDmgRefLabel">Select Active Milk Purchase</label><select id="sfFDmgRef"></select></div>
+        <div><label id="sfFDmgQtyLabel">Damaged Qty (Kg) *</label><input id="sfFDmgQty" type="number" min="0" step="0.01" placeholder="0"></div>
+        <div style="display:flex; align-items:flex-end;">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600;">
+            <input id="sfFDmgFull" type="checkbox" style="width:16px; height:16px;"> Full Remaining Batch Damaged
+          </label>
+        </div>
+        <div class="full"><label>Reason <span class="bn-hint">কারণ</span></label><input id="sfFDmgReason" type="text" placeholder="e.g. 80 kg Doi did not set / Milk curdled"></div>
+      </div>
+      <div class="sf-actions-row">
+        <button type="button" class="btn btn-danger" id="sfFDmgSaveBtn">Record Factory Damage</button>
+      </div>
+    </div>
+
+    <!-- Shop Unsold Damage -->
+    <div class="card" style="border-top:4px solid var(--color-warning);">
+      <h3 style="font-size:14px; margin-bottom:10px;">Shop Unsold Damage <span class="bn-hint" style="display:inline;">— দোকানে অবিক্রীত মিষ্টি ও দই নষ্ট</span></h3>
+      <div class="form-grid">
+        <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfSDmgDate" type="date"></div>
+        <div>
+          <label>Side <span class="bn-hint">সেকশন</span></label>
+          <select id="sfSDmgSide">
+            <option value="Sweets">Shop Sweets (দোকানের মিষ্টি — Kg)</option>
+            <option value="Doi">Shop Doi (দোকানের দই — Pots / Pcs)</option>
+          </select>
+        </div>
+        <div class="full"><label>Select Shop Product <span class="bn-hint">দোকানের পণ্য</span></label><select id="sfSDmgProduct"></select></div>
+        <div><label id="sfSDmgQtyLabel">Damaged Qty (Kg) *</label><input id="sfSDmgQty" type="number" min="0" step="0.01" placeholder="0"></div>
+        <div><label>Reason <span class="bn-hint">কারণ</span></label><input id="sfSDmgReason" type="text" placeholder="e.g. Unsold expired in shop / Soured"></div>
+        <div class="full"><label>Notes <span class="bn-hint">নোট</span></label><input id="sfSDmgNotes" type="text" placeholder="Optional"></div>
+      </div>
+      <div class="sf-actions-row">
+        <button type="button" class="btn btn-danger" id="sfSDmgSaveBtn">Record Shop Damage</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px;">
+    <div class="sf-card-head" style="margin-bottom:10px;">
+      <h3 style="font-size:14px; margin:0;">Damage &amp; Spoilage Logs <span class="bn-hint" style="display:inline;">— কারখানা ও দোকানের নষ্ট পণ্যের তালিকা</span></h3>
+      <div class="sf-filter-pills">
+        <button type="button" class="btn btn-sm btn-primary" data-sfdmgfilter="All">All</button>
+        <button type="button" class="btn btn-sm" data-sfdmgfilter="Factory">Factory Only</button>
+        <button type="button" class="btn btn-sm" data-sfdmgfilter="Shop">Shop Only</button>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Damage ID / Date</th>
+            <th>Location</th>
+            <th>Side / Stage</th>
+            <th>Item</th>
+            <th class="num">Qty</th>
+            <th class="num">Loss (৳)</th>
+            <th>Reason</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="sfDamageBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="sfDamageEmpty" hidden>No damage entries in this date range.</div>
+  </div>
+</div>
+
+<style>
+  #page-sweetFactory .sf-kpi-sub { font-size: 11px; color: var(--color-text-muted); margin-top: 4px; }
+  #page-sweetFactory .sf-two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; }
+  #page-sweetFactory .sf-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  #page-sweetFactory .sf-card-head h3 { font-size: 14px; margin: 0; }
+  #page-sweetFactory .sf-actions-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  #page-sweetFactory .sf-pot-grid { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--color-accent-soft, #fff0f5); border: 1px dashed var(--color-border); }
+  #page-sweetFactory .sf-pot-grid-title { font-size: 12px; font-weight: 700; color: var(--color-primary-dark); margin-bottom: 10px; }
+  #page-sweetFactory .sf-filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  #page-sweetFactory .sf-row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+</style>
+
+<script>
+  var sfState = {
+    currency: '৳',
+    data: null,
+    activeTab: 'sfOverview',
+    dmgFilter: 'All',
+    loaded: false
+  };
+
+  function sfMoney_(v) {
+    var n = Number(v) || 0;
+    return sfState.currency + n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+
+  function sfTodayIso_() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  function sfMonthStartIso_() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-01';
+  }
+
+  function sfInitDates_() {
+    var today = sfTodayIso_();
+    if (!document.getElementById('sfFrom').value) document.getElementById('sfFrom').value = sfMonthStartIso_();
+    if (!document.getElementById('sfTo').value) document.getElementById('sfTo').value = today;
+    ['sfSwMilkDate', 'sfSwBatchDate', 'sfDoiMilkDate', 'sfDoiBatchDate', 'sfDispDate', 'sfFDmgDate', 'sfSDmgDate'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && !el.value) el.value = today;
+    });
+  }
+
+  function sfLoad() {
+    sfInitDates_();
+    var filters = {
+      dateFrom: document.getElementById('sfFrom').value,
+      dateTo: document.getElementById('sfTo').value
+    };
+    return withLoader(serverCall('getSweetFactoryBootstrap', authToken, filters)).then(function (data) {
+      sfState.data = data;
+      sfState.currency = data.currencySymbol || '৳';
+      sfState.loaded = true;
+      sfRenderAll_();
+    }).catch(function (err) {
+      showToast(err.message, 'error');
+    });
+  }
+
+  function sfSetOptions_(selectId, items, placeholder) {
+    var el = document.getElementById(selectId);
+    if (!el) return;
+    var prev = el.value;
+    var html = placeholder ? '<option value="">' + escapeHtml(placeholder) + '</option>' : '';
+    html += (items || []).map(function (it) {
+      return '<option value="' + escapeHtml(it.value) + '">' + escapeHtml(it.label) + '</option>';
+    }).join('');
+    el.innerHTML = html;
+    if (prev && items.some(function (it) { return String(it.value) === String(prev); })) {
+      el.value = prev;
+    }
+  }
+
+  function sfRenderAll_() {
+    var d = sfState.data;
+    if (!d) return;
+    var s = d.summary || {};
+
+    // KPI Cards
+    document.getElementById('sfKpiSweetMilk').textContent = (s.sweetMilkKg || 0) + ' kg';
+    document.getElementById('sfKpiSweetMilkSub').textContent =
+      ((s.sweetMilkKg || 0) / 40).toFixed(2) + ' Mon · Chhana: ' + (s.chhanaKg || 0) + ' kg · Made: ' + (s.sweetMadeKg || 0) + ' kg';
+    document.getElementById('sfKpiSweetStock').textContent = (s.sweetFactoryStockKg || 0) + ' / ' + (s.sweetDispatchedKg || 0) + ' kg';
+
+    document.getElementById('sfKpiDoiMilk').textContent = (s.doiMilkKg || 0) + ' kg';
+    document.getElementById('sfKpiDoiMilkSub').textContent =
+      ((s.doiMilkKg || 0) / 40).toFixed(2) + ' Mon · Pots Made: ' + (s.doiPotsMade || 0) + ' pcs';
+    document.getElementById('sfKpiDoiStock').textContent = (s.doiFactoryStockPcs || 0) + ' / ' + (s.doiDispatchedPcs || 0) + ' pcs';
+
+    document.getElementById('sfKpiFactoryVal').textContent = sfMoney_(s.factoryInventoryValue || 0);
+    document.getElementById('sfKpiFactoryValSub').textContent =
+      'Milk: ' + sfMoney_(s.rawMilkInventoryValue || 0) + ' · Sweets: ' + sfMoney_(s.sweetFactoryInventoryValue || 0) + ' · Doi: ' + sfMoney_(s.doiFactoryInventoryValue || 0);
+    document.getElementById('sfKpiFactoryDmg').textContent = sfMoney_(s.factoryDamageLoss || 0);
+    document.getElementById('sfKpiFactoryDmgSub').textContent =
+      'Milk Lost: ' + ((s.sweetMilkDamagedKg || 0) + (s.doiMilkDamagedKg || 0)) + ' kg · Sweets: ' + (s.sweetFactoryDamageKg || 0) + ' kg · Doi: ' + (s.doiFactoryDamagePcs || 0) + ' pcs';
+    document.getElementById('sfKpiShopDmg').textContent = sfMoney_(s.shopDamageLoss || 0);
+
+    // 6 Doi Types Breakdown
+    var doiTypes = d.doiPotTypes || [];
+    var byType = s.doiByType || {};
+    document.getElementById('sfDoiTypeSummaryBody').innerHTML = Object.keys(byType).map(function (name) {
+      var row = byType[name];
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(name) + '</strong></td>' +
+        '<td class="num">' + (row.made || 0) + '</td>' +
+        '<td class="num">' + (row.damaged || 0) + '</td>' +
+        '<td class="num">' + (row.dispatched || 0) + '</td>' +
+        '<td class="num"><span class="badge badge-success">' + (row.factoryStock || 0) + ' pcs</span></td>' +
+      '</tr>';
+    }).join('');
+
+    // Populate dropdowns
+    var supOpts = (d.suppliers || []).map(function (sup) {
+      return { value: sup['Supplier ID'], label: sup['Supplier Name'] + (sup['Phone'] ? ' (' + sup['Phone'] + ')' : '') };
+    });
+    sfSetOptions_('sfSwMilkSupplier', supOpts, '-- Cash / Walk-in Gwala --');
+    sfSetOptions_('sfDoiMilkSupplier', supOpts, '-- Cash / Walk-in Gwala --');
+
+    var bankOpts = (d.bankAccounts || []).map(function (b) {
+      return { value: b.id || b['Bank Account ID'], label: (b.name || b['Account Name']) + ' (' + (b.type || b['Account Type'] || 'Bank') + ')' };
+    });
+    sfSetOptions_('sfSwMilkBank', bankOpts, '-- Select Account --');
+    sfSetOptions_('sfDoiMilkBank', bankOpts, '-- Select Account --');
+
+    var openSweetMilks = (d.openMilkPurchases || []).filter(function (m) { return m['Side'] === 'Sweets'; });
+    var openDoiMilks = (d.openMilkPurchases || []).filter(function (m) { return m['Side'] === 'Doi'; });
+    sfSetOptions_('sfSwBatchMilk', openSweetMilks.map(function (m) {
+      return { value: m['Milk Purchase ID'], label: m['Milk Purchase ID'] + ' (' + String(m['Date'] || '').slice(0, 10) + ') — Rem: ' + m['Remaining Kg'] + ' kg @ ' + sfMoney_(m['Rate Per Kg']) };
+    }), '-- Select Sweets Milk Lot --');
+    sfSetOptions_('sfDoiBatchMilk', openDoiMilks.map(function (m) {
+      return { value: m['Milk Purchase ID'], label: m['Milk Purchase ID'] + ' (' + String(m['Date'] || '').slice(0, 10) + ') — Rem: ' + m['Remaining Kg'] + ' kg @ ' + sfMoney_(m['Rate Per Kg']) };
+    }), '-- Select Doi Milk Lot --');
+
+    var sweetProducts = (d.products || []).filter(function (p) { return p['Category'] === 'Sweets'; });
+    var allProducts = d.products || [];
+    var swProdList = sweetProducts.length ? sweetProducts : allProducts;
+    sfSetOptions_('sfSwBatchProduct', swProdList.map(function (p) {
+      return { value: p['Product ID'], label: p['Product Name'] + ' (Shop Stock: ' + (p['Current Stock'] || 0) + ' ' + (p['Unit'] || 'kg') + ')' };
+    }), '-- Select Existing Sweet or Type Custom --');
+
+    sfSetOptions_('sfDoiEditType', doiTypes.map(function (t) {
+      return { value: t.name, label: t.name };
+    }));
+
+    // Build 6-pot input grid if not built yet
+    var potHost = document.getElementById('sfDoiPotInputs');
+    if (potHost && !potHost.dataset.built) {
+      potHost.innerHTML = doiTypes.map(function (t, idx) {
+        return '<div><label>' + escapeHtml(t.name) + '</label>' +
+          '<input type="number" min="0" step="1" class="sf-doi-pot-input" data-doitype="' + escapeHtml(t.name) + '" id="sfDoiPot_' + idx + '" placeholder="0"></div>';
+      }).join('');
+      potHost.dataset.built = '1';
+    }
+
+    // Tables
+    sfRenderMilkTable_();
+    sfRenderSweetBatchesTable_();
+    sfRenderDoiBatchesTable_();
+    sfRenderDispatchDropdown_();
+    sfRenderDispatchesTable_();
+    sfRenderFactoryDamageDropdown_();
+    sfRenderShopDamageDropdown_();
+    sfRenderDamageTable_();
+  }
+
+  function sfRenderMilkTable_() {
+    var rows = (sfState.data && sfState.data.milkPurchases) || [];
+    document.getElementById('sfAllMilkEmpty').hidden = rows.length > 0;
+    document.getElementById('sfAllMilkBody').innerHTML = rows.map(function (m) {
+      var id = m['Milk Purchase ID'];
+      var sideBadge = m['Side'] === 'Doi'
+        ? '<span class="badge badge-warning">Doi</span>'
+        : '<span class="badge badge-success">Sweets</span>';
+      var st = m['Batch Status'] || 'Active';
+      var stBadge = st === 'Full_Damage'
+        ? '<span class="badge badge-danger">Full Damage</span>'
+        : (st === 'Consumed' ? '<span class="badge">Used</span>' : '<span class="badge badge-success">Active</span>');
+      var rem = Number(m['Remaining Kg']) || 0;
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(id) + '</strong><br><small style="color:var(--color-text-muted);">' + escapeHtml(String(m['Date'] || '').slice(0, 10)) + '</small></td>' +
+        '<td>' + sideBadge + '</td>' +
+        '<td>' + escapeHtml(m['Supplier Name'] || '') + '<br><small style="color:var(--color-text-muted);">' + escapeHtml(m['Payment Status'] || '') + '</small></td>' +
+        '<td class="num">' + (m['Mon Qty'] || 0) + ' Mon<br><small>' + (m['Milk Kg'] || 0) + ' kg</small></td>' +
+        '<td class="num">' + sfMoney_(m['Rate Per Kg']) + '</td>' +
+        '<td class="num"><strong>' + sfMoney_(m['Total Amount']) + '</strong></td>' +
+        '<td class="num">' + (m['Used Kg'] || 0) + ' / ' + (m['Damaged Kg'] || 0) + ' / <strong>' + rem + '</strong> kg</td>' +
+        '<td>' + stBadge + '</td>' +
+        '<td><div class="sf-row-actions">' +
+          '<button type="button" class="btn btn-sm" onclick="sfEditMilk_(\'' + escapeHtml(id) + '\')">Edit</button>' +
+          (rem > 0 ? '<button type="button" class="btn btn-sm btn-danger" onclick="sfQuickFullMilkDamage_(\'' + escapeHtml(id) + '\')">All Damaged</button>' : '') +
+          '<button type="button" class="btn btn-sm btn-danger" onclick="sfDeleteMilk_(\'' + escapeHtml(id) + '\')">Delete</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  function sfRenderSweetBatchesTable_() {
+    var rows = (sfState.data && sfState.data.sweetBatches) || [];
+    document.getElementById('sfSweetBatchEmpty').hidden = rows.length > 0;
+    document.getElementById('sfSweetBatchBody').innerHTML = rows.map(function (b) {
+      var id = b['Batch ID'];
+      var left = Number(b['Factory Stock Kg']) || 0;
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(id) + '</strong><br><small style="color:var(--color-text-muted);">' + escapeHtml(String(b['Date'] || '').slice(0, 10)) + '</small></td>' +
+        '<td>' + (b['Milk Used Kg'] || 0) + ' kg<br><small>' + sfMoney_(b['Milk Cost']) + '</small></td>' +
+        '<td class="num">' + (b['Chhana Kg'] || 0) + ' kg</td>' +
+        '<td><strong>' + escapeHtml(b['Sweet Name'] || '') + '</strong>' + (b['Karigor Name'] ? '<br><small>' + escapeHtml(b['Karigor Name']) + '</small>' : '') + '</td>' +
+        '<td class="num">' + (b['Made Kg'] || 0) + ' kg</td>' +
+        '<td class="num">' + (b['Factory Damage Kg'] || 0) + ' kg</td>' +
+        '<td class="num">' + (b['Dispatched Kg'] || 0) + ' kg</td>' +
+        '<td class="num"><span class="badge ' + (left > 0 ? 'badge-success' : '') + '">' + left + ' kg</span></td>' +
+        '<td class="num">' + sfMoney_(b['Unit Cost']) + '</td>' +
+        '<td><div class="sf-row-actions">' +
+          '<button type="button" class="btn btn-sm" onclick="sfEditSweetBatch_(\'' + escapeHtml(id) + '\')">Edit</button>' +
+          (left > 0 ? '<button type="button" class="btn btn-sm btn-primary" onclick="sfJumpDispatch_(\'Sweets\',\'' + escapeHtml(id) + '\')">Dispatch</button>' : '') +
+          '<button type="button" class="btn btn-sm btn-danger" onclick="sfDeleteSweetBatch_(\'' + escapeHtml(id) + '\')">Delete</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  function sfRenderDoiBatchesTable_() {
+    var rows = (sfState.data && sfState.data.doiBatches) || [];
+    document.getElementById('sfDoiBatchEmpty').hidden = rows.length > 0;
+    document.getElementById('sfDoiBatchBody').innerHTML = rows.map(function (b) {
+      var id = b['Batch ID'];
+      var left = Number(b['Factory Stock Pcs']) || 0;
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(id) + '</strong><br><small style="color:var(--color-text-muted);">' + escapeHtml(String(b['Date'] || '').slice(0, 10)) + ' · ' + escapeHtml(b['Shift'] || '') + '</small></td>' +
+        '<td>' + (b['Milk Used Kg'] || 0) + ' kg<br><small>' + sfMoney_(b['Milk Cost']) + '</small></td>' +
+        '<td><strong>' + escapeHtml(b['Doi Type'] || '') + '</strong></td>' +
+        '<td>' + escapeHtml(b['Karigor Name'] || '—') + '</td>' +
+        '<td class="num">' + (b['Pots Made'] || 0) + '</td>' +
+        '<td class="num">' + (b['Factory Damage Pcs'] || 0) + '</td>' +
+        '<td class="num">' + (b['Dispatched Pcs'] || 0) + '</td>' +
+        '<td class="num"><span class="badge ' + (left > 0 ? 'badge-success' : '') + '">' + left + ' pcs</span></td>' +
+        '<td class="num">' + sfMoney_(b['Unit Cost']) + '</td>' +
+        '<td><div class="sf-row-actions">' +
+          '<button type="button" class="btn btn-sm" onclick="sfEditDoiBatch_(\'' + escapeHtml(id) + '\')">Edit</button>' +
+          (left > 0 ? '<button type="button" class="btn btn-sm btn-primary" onclick="sfJumpDispatch_(\'Doi\',\'' + escapeHtml(id) + '\')">Dispatch</button>' : '') +
+          '<button type="button" class="btn btn-sm btn-danger" onclick="sfDeleteDoiBatch_(\'' + escapeHtml(id) + '\')">Delete</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  function sfRenderDispatchDropdown_() {
+    var d = sfState.data;
+    if (!d) return;
+    var side = document.getElementById('sfDispSide').value;
+    document.getElementById('sfDispQtyLabel').textContent = side === 'Doi' ? 'Dispatch Pots (Pcs) *' : 'Dispatch Qty (Kg) *';
+    var batches = side === 'Doi' ? (d.openDoiBatches || []) : (d.openSweetBatches || []);
+    sfSetOptions_('sfDispBatch', batches.map(function (b) {
+      var unit = side === 'Doi' ? 'pcs' : 'kg';
+      var avail = side === 'Doi' ? b['Factory Stock Pcs'] : b['Factory Stock Kg'];
+      var name = side === 'Doi' ? b['Doi Type'] : b['Sweet Name'];
+      return {
+        value: b['Batch ID'],
+        label: b['Batch ID'] + ' — ' + name + ' (Factory Left: ' + avail + ' ' + unit + ' @ ' + sfMoney_(b['Unit Cost']) + ')'
+      };
+    }), '-- Select Factory Batch --');
+  }
+
+  function sfRenderDispatchesTable_() {
+    var rows = (sfState.data && sfState.data.dispatches) || [];
+    document.getElementById('sfDispatchEmpty').hidden = rows.length > 0;
+    document.getElementById('sfDispatchBody').innerHTML = rows.map(function (r) {
+      var id = r['Dispatch ID'];
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(id) + '</strong><br><small style="color:var(--color-text-muted);">' + escapeHtml(String(r['Date'] || '').slice(0, 10)) + '</small></td>' +
+        '<td>' + escapeHtml(r['Side'] || '') + '</td>' +
+        '<td>' + escapeHtml(r['Batch ID'] || 'Manual') + '</td>' +
+        '<td><strong>' + escapeHtml(r['Item Name'] || '') + '</strong></td>' +
+        '<td class="num">' + (r['Quantity'] || 0) + ' ' + escapeHtml(r['Unit'] || '') + '</td>' +
+        '<td class="num">' + sfMoney_(r['Unit Cost']) + '</td>' +
+        '<td class="num"><strong>' + sfMoney_(r['Total Cost']) + '</strong></td>' +
+        '<td><span class="badge">' + escapeHtml(r['Stock Lot ID'] || '') + '</span></td>' +
+        '<td><button type="button" class="btn btn-sm btn-danger" onclick="sfDeleteDispatch_(\'' + escapeHtml(id) + '\')">Delete</button></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  function sfRenderFactoryDamageDropdown_() {
+    var d = sfState.data;
+    if (!d) return;
+    var side = document.getElementById('sfFDmgSide').value;
+    var stage = document.getElementById('sfFDmgStage').value;
+    if (stage === 'Raw_Milk_Failed') {
+      document.getElementById('sfFDmgRefLabel').textContent = 'Select Active ' + side + ' Milk Purchase';
+      document.getElementById('sfFDmgQtyLabel').textContent = 'Damaged Milk (Kg) *';
+      var milks = (d.openMilkPurchases || []).filter(function (m) { return m['Side'] === side; });
+      sfSetOptions_('sfFDmgRef', milks.map(function (m) {
+        return { value: m['Milk Purchase ID'], label: m['Milk Purchase ID'] + ' (' + String(m['Date'] || '').slice(0, 10) + ') — Rem: ' + m['Remaining Kg'] + ' kg (' + sfMoney_(m['Total Amount']) + ')' };
+      }), '-- Select Milk Purchase --');
+    } else {
+      document.getElementById('sfFDmgRefLabel').textContent = 'Select Active ' + side + ' Factory Batch';
+      document.getElementById('sfFDmgQtyLabel').textContent = side === 'Doi' ? 'Damaged Pots (Pcs) *' : 'Damaged Sweets (Kg) *';
+      var batches = side === 'Doi' ? (d.openDoiBatches || []) : (d.openSweetBatches || []);
+      sfSetOptions_('sfFDmgRef', batches.map(function (b) {
+        var unit = side === 'Doi' ? 'pcs' : 'kg';
+        var avail = side === 'Doi' ? b['Factory Stock Pcs'] : b['Factory Stock Kg'];
+        var name = side === 'Doi' ? b['Doi Type'] : b['Sweet Name'];
+        return { value: b['Batch ID'], label: b['Batch ID'] + ' — ' + name + ' (Factory Left: ' + avail + ' ' + unit + ')' };
+      }), '-- Select Factory Batch --');
+    }
+  }
+
+  function sfRenderShopDamageDropdown_() {
+    var d = sfState.data;
+    if (!d) return;
+    var side = document.getElementById('sfSDmgSide').value;
+    document.getElementById('sfSDmgQtyLabel').textContent = side === 'Doi' ? 'Damaged Shop Pots (Pcs) *' : 'Damaged Shop Sweets (Kg) *';
+    var cat = side === 'Doi' ? 'Doi' : 'Sweets';
+    var matching = (d.products || []).filter(function (p) { return p['Category'] === cat; });
+    var list = matching.length ? matching : (d.products || []);
+    sfSetOptions_('sfSDmgProduct', list.map(function (p) {
+      return { value: p['Product ID'], label: p['Product Name'] + ' — Shop Stock: ' + (p['Current Stock'] || 0) + ' ' + (p['Unit'] || '') };
+    }), '-- Select Shop Product --');
+  }
+
+  function sfRenderDamageTable_() {
+    var rows = ((sfState.data && sfState.data.damageLogs) || []).filter(function (r) {
+      return sfState.dmgFilter === 'All' || r['Location'] === sfState.dmgFilter;
+    });
+    document.getElementById('sfDamageEmpty').hidden = rows.length > 0;
+    document.getElementById('sfDamageBody').innerHTML = rows.map(function (r) {
+      var id = r['Damage ID'];
+      var locBadge = r['Location'] === 'Factory'
+        ? '<span class="badge badge-danger">Factory</span>'
+        : '<span class="badge badge-warning">Shop</span>';
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(id) + '</strong><br><small style="color:var(--color-text-muted);">' + escapeHtml(String(r['Date'] || '').slice(0, 10)) + '</small></td>' +
+        '<td>' + locBadge + '</td>' +
+        '<td>' + escapeHtml(r['Side'] || '') + '<br><small style="color:var(--color-text-muted);">' + escapeHtml(r['Damage Stage'] || '') + '</small></td>' +
+        '<td><strong>' + escapeHtml(r['Item Name'] || '') + '</strong></td>' +
+        '<td class="num">' + (r['Quantity'] || 0) + ' ' + escapeHtml(r['Unit'] || '') + '</td>' +
+        '<td class="num"><strong style="color:var(--color-danger);">' + sfMoney_(r['Loss Amount']) + '</strong></td>' +
+        '<td>' + escapeHtml(r['Reason'] || '') + '</td>' +
+        '<td><div class="sf-row-actions">' +
+          '<button type="button" class="btn btn-sm" onclick="sfEditDamage_(\'' + escapeHtml(id) + '\')">Edit</button>' +
+          '<button type="button" class="btn btn-sm btn-danger" onclick="sfDeleteDamage_(\'' + escapeHtml(id) + '\')">Delete</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  // ---------------- Form Math Helpers ----------------
+  function sfBindMilkForm_(prefix) {
+    var monEl = document.getElementById(prefix + 'Mon');
+    var kgEl = document.getElementById(prefix + 'Kg');
+    var rateEl = document.getElementById(prefix + 'Rate');
+    var totalEl = document.getElementById(prefix + 'Total');
+    var methodEl = document.getElementById(prefix + 'Method');
+    var bankWrap = document.getElementById(prefix + 'BankWrap');
+
+    function updateTotal() {
+      var kg = parseFloat(kgEl.value) || 0;
+      var rate = parseFloat(rateEl.value) || 0;
+      totalEl.value = sfMoney_(kg * rate);
+    }
+    monEl.addEventListener('input', function () {
+      var m = parseFloat(monEl.value) || 0;
+      kgEl.value = m > 0 ? (m * 40).toFixed(2).replace(/\.00$/, '') : '';
+      updateTotal();
+    });
+    kgEl.addEventListener('input', function () {
+      var kg = parseFloat(kgEl.value) || 0;
+      monEl.value = kg > 0 ? (kg / 40).toFixed(2).replace(/\.00$/, '') : '';
+      updateTotal();
+    });
+    rateEl.addEventListener('input', updateTotal);
+    methodEl.addEventListener('change', function () {
+      var isBank = methodEl.value === 'Bank' || methodEl.value === 'Mobile Banking';
+      bankWrap.hidden = !isBank;
+      if (methodEl.value === 'Due') document.getElementById(prefix + 'Paid').value = '0';
+    });
+  }
+
+  function sfSaveMilk_(side, prefix) {
+    var editId = document.getElementById(prefix + 'EditId').value;
+    var payload = {
+      side: side,
+      date: document.getElementById(prefix + 'Date').value,
+      supplierId: document.getElementById(prefix + 'Supplier').value,
+      monQty: document.getElementById(prefix + 'Mon').value,
+      milkKg: document.getElementById(prefix + 'Kg').value,
+      ratePerKg: document.getElementById(prefix + 'Rate').value,
+      paidAmount: document.getElementById(prefix + 'Method').value === 'Due' ? 0 : document.getElementById(prefix + 'Paid').value,
+      paymentMethod: document.getElementById(prefix + 'Method').value,
+      bankAccountId: document.getElementById(prefix + 'Bank').value,
+      notes: document.getElementById(prefix + 'Notes').value
+    };
+    var call = editId
+      ? serverCall('updateMilkPurchase', authToken, editId, payload)
+      : serverCall('createMilkPurchase', authToken, payload);
+    withLoader(call).then(function () {
+      showToast(editId ? side + ' Milk updated.' : side + ' Milk purchase saved.', 'success');
+      sfResetMilkForm_(side, prefix);
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  }
+
+  function sfResetMilkForm_(side, prefix) {
+    document.getElementById(prefix + 'EditId').value = '';
+    document.getElementById(prefix + 'CancelEdit').hidden = true;
+    document.getElementById(prefix + 'Title').innerHTML = side === 'Doi'
+      ? '1. Buy Doi Milk <span class="bn-hint" style="display:inline;">— দইয়ের দুধ ক্রয় (মণ × ৪০ = কেজি)</span>'
+      : '1. Buy Sweets Milk <span class="bn-hint" style="display:inline;">— মিষ্টির দুধ ক্রয় (মণ × ৪০ = কেজি)</span>';
+    document.getElementById(prefix + 'SaveBtn').textContent = side === 'Doi' ? 'Save Doi Milk' : 'Save Sweets Milk';
+    ['Mon', 'Kg', 'Rate', 'Total', 'Notes'].forEach(function (k) { document.getElementById(prefix + k).value = ''; });
+    document.getElementById(prefix + 'Paid').value = '0';
+  }
+
+  function sfSwitchTab_(tabId) {
+    sfState.activeTab = tabId;
+    document.querySelectorAll('#sfTabBar .tab-btn').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.sftab === tabId);
+    });
+    document.querySelectorAll('#page-sweetFactory .tab-panel').forEach(function (p) {
+      p.hidden = p.id !== tabId;
+    });
+  }
+
+  // ---------------- Row Action Handlers ----------------
+  function sfEditMilk_(id) {
+    var m = (sfState.data.milkPurchases || []).filter(function (r) { return r['Milk Purchase ID'] === id; })[0];
+    if (!m) return;
+    var isDoi = m['Side'] === 'Doi';
+    var prefix = isDoi ? 'sfDoiMilk' : 'sfSwMilk';
+    sfSwitchTab_(isDoi ? 'sfDoi' : 'sfSweets');
+    document.getElementById(prefix + 'EditId').value = id;
+    document.getElementById(prefix + 'CancelEdit').hidden = false;
+    document.getElementById(prefix + 'Title').textContent = 'Edit ' + m['Side'] + ' Milk — ' + id;
+    document.getElementById(prefix + 'SaveBtn').textContent = 'Update Milk Purchase';
+    document.getElementById(prefix + 'Date').value = String(m['Date'] || '').slice(0, 10);
+    document.getElementById(prefix + 'Supplier').value = m['Supplier ID'] || '';
+    document.getElementById(prefix + 'Mon').value = m['Mon Qty'] || '';
+    document.getElementById(prefix + 'Kg').value = m['Milk Kg'] || '';
+    document.getElementById(prefix + 'Rate').value = m['Rate Per Kg'] || '';
+    document.getElementById(prefix + 'Total').value = sfMoney_(m['Total Amount'] || 0);
+    document.getElementById(prefix + 'Paid').value = m['Paid Amount'] || 0;
+    document.getElementById(prefix + 'Method').value = m['Payment Method'] || 'Cash';
+    document.getElementById(prefix + 'Bank').value = m['Bank Account ID'] || '';
+    document.getElementById(prefix + 'BankWrap').hidden = !(m['Payment Method'] === 'Bank' || m['Payment Method'] === 'Mobile Banking');
+    document.getElementById(prefix + 'Notes').value = m['Notes'] || '';
+  }
+
+  function sfDeleteMilk_(id) {
+    runConfirmedAction({
+      type: 'danger',
+      title: 'Delete Milk Purchase ' + id + '?',
+      message: 'This reverses Cash/Bank outflow, Supplier Due, and any linked raw-milk damage write-off.',
+      reason: { required: true, visible: true, label: 'Delete Reason *', placeholder: 'Reason for deleting' },
+      confirmLabel: 'Delete Milk'
+    }, function (reason) {
+      return withLoader(serverCall('deleteMilkPurchase', authToken, id, reason)).then(function () {
+        showToast('Milk purchase ' + id + ' deleted and reversed.', 'success');
+        sfLoad();
+      });
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  }
+
+  function sfQuickFullMilkDamage_(id) {
+    var m = (sfState.data.milkPurchases || []).filter(function (r) { return r['Milk Purchase ID'] === id; })[0];
+    if (!m) return;
+    runConfirmedAction({
+      type: 'danger',
+      title: 'Mark Entire Remaining Milk Damaged?',
+      message: 'All remaining ' + m['Remaining Kg'] + ' kg of ' + m['Side'] + ' milk (' + id + ') will be written off as Factory Damage.',
+      reason: { required: true, visible: true, label: 'Damage Reason *', placeholder: m['Side'] === 'Doi' ? 'e.g. Doi did not set — all 80 kg spoiled' : 'e.g. Milk curdled / spoiled' },
+      confirmLabel: 'Confirm Full Damage'
+    }, function (reason) {
+      return withLoader(serverCall('recordFactoryDamage', authToken, {
+        date: sfTodayIso_(),
+        side: m['Side'],
+        damageStage: 'Raw_Milk_Failed',
+        milkPurchaseId: id,
+        fullBatch: true,
+        reason: reason
+      })).then(function (res) {
+        showToast('Factory damage ' + res.damageId + ' recorded (' + sfMoney_(res.lossAmount) + ').', 'success');
+        sfLoad();
+      });
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  }
+
+  function sfEditSweetBatch_(id) {
+    var b = (sfState.data.sweetBatches || []).filter(function (r) { return r['Batch ID'] === id; })[0];
+    if (!b) return;
+    sfSwitchTab_('sfSweets');
+    document.getElementById('sfSwBatchEditId').value = id;
+    document.getElementById('sfSwBatchCancelEdit').hidden = false;
+    document.getElementById('sfSwBatchTitle').textContent = 'Edit Sweet Batch — ' + id;
+    document.getElementById('sfSwBatchSaveBtn').textContent = 'Update Sweets Batch';
+    document.getElementById('sfSwBatchDate').value = String(b['Date'] || '').slice(0, 10);
+    document.getElementById('sfSwBatchMilkKg').value = b['Milk Used Kg'] || '';
+    document.getElementById('sfSwBatchChhana').value = b['Chhana Kg'] || '';
+    document.getElementById('sfSwBatchProduct').value = b['Product ID'] || '';
+    document.getElementById('sfSwBatchCustomName').value = '';
+    document.getElementById('sfSwBatchMadeKg').value = b['Made Kg'] || '';
+    document.getElementById('sfSwBatchKarigor').value = b['Karigor Name'] || '';
+    document.getElementById('sfSwBatchNotes').value = b['Notes'] || '';
+  }
+
+  function sfDeleteSweetBatch_(id) {
+    runConfirmedAction({
+      type: 'danger',
+      title: 'Delete Sweet Batch ' + id + '?',
+      message: 'Restores allocated milk back to the Milk Purchase and reverses any factory damage on this batch.',
+      reason: { required: true, visible: true, label: 'Delete Reason *', placeholder: 'Reason for deleting' },
+      confirmLabel: 'Delete Batch'
+    }, function (reason) {
+      return withLoader(serverCall('deleteSweetBatch', authToken, id, reason)).then(function () {
+        showToast('Sweet batch ' + id + ' deleted.', 'success');
+        sfLoad();
+      });
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  }
+
+  function sfEditDoiBatch_(id) {
+    var b = (sfState.data.doiBatches || []).filter(function (r) { return r['Batch ID'] === id; })[0];
+    if (!b) return;
+    sfSwitchTab_('sfDoi');
+    document.getElementById('sfDoiBatchEditId').value = id;
+    document.getElementById('sfDoiBatchCancelEdit').hidden = false;
+    document.getElementById('sfDoiBatchTitle').textContent = 'Edit Doi Batch — ' + id;
+    document.getElementById('sfDoiBatchSaveBtn').textContent = 'Update Doi Batch';
+    document.getElementById('sfDoiMultiPotWrap').hidden = true;
+    document.getElementById('sfDoiSingleEditWrap').hidden = false;
+    document.getElementById('sfDoiBatchDate').value = String(b['Date'] || '').slice(0, 10);
+    document.getElementById('sfDoiBatchShift').value = b['Shift'] || 'Evening';
+    document.getElementById('sfDoiBatchMilkKg').value = b['Milk Used Kg'] || '';
+    document.getElementById('sfDoiEditType').value = b['Doi Type'] || '';
+    document.getElementById('sfDoiEditPots').value = b['Pots Made'] || 0;
+    document.getElementById('sfDoiBatchKarigor').value = b['Karigor Name'] || '';
+    document.getElementById('sfDoiBatchNotes').value = b['Notes'] || '';
+  }
+
+  function sfDeleteDoiBatch_(id) {
+    runConfirmedAction({
+      type: 'danger',
+      title: 'Delete Doi Batch ' + id + '?',
+      message: 'Restores allocated milk back to the Doi Milk Purchase and reverses any factory damage on this batch.',
+      reason: { required: true, visible: true, label: 'Delete Reason *', placeholder: 'Reason for deleting' },
+      confirmLabel: 'Delete Batch'
+    }, function (reason) {
+      return withLoader(serverCall('deleteDoiBatch', authToken, id, reason)).then(function () {
+        showToast('Doi batch ' + id + ' deleted.', 'success');
+        sfLoad();
+      });
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  }
+
+  function sfJumpDispatch_(side, batchId) {
+    sfSwitchTab_('sfDispatch');
+    document.getElementById('sfDispSide').value = side;
+    sfRenderDispatchDropdown_();
+    document.getElementById('sfDispBatch').value = batchId;
+    var list = side === 'Doi' ? (sfState.data.openDoiBatches || []) : (sfState.data.openSweetBatches || []);
+    var b = list.filter(function (x) { return x['Batch ID'] === batchId; })[0];
+    if (b) {
+      document.getElementById('sfDispQty').value = side === 'Doi' ? b['Factory Stock Pcs'] : b['Factory Stock Kg'];
+    }
+  }
+
+  function sfDeleteDispatch_(id) {
+    runConfirmedAction({
+      type: 'danger',
+      title: 'Delete & Reverse Dispatch ' + id + '?',
+      message: 'Removes the Shop FIFO lot and returns the dispatched quantity back to Factory Stock.',
+      reason: { required: true, visible: true, label: 'Delete Reason *', placeholder: 'Reason for reversing dispatch' },
+      confirmLabel: 'Reverse Dispatch'
+    }, function (reason) {
+      return withLoader(serverCall('deleteFactoryDispatch', authToken, id, reason)).then(function () {
+        showToast('Dispatch ' + id + ' reversed.', 'success');
+        sfLoad();
+      });
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  }
+
+  function sfEditDamage_(id) {
+    var d = (sfState.data.damageLogs || []).filter(function (r) { return r['Damage ID'] === id; })[0];
+    if (!d) return;
+    runConfirmedAction({
+      type: 'primary',
+      title: 'Edit Damage Reason — ' + id,
+      message: 'Update the reason/note for ' + d['Item Name'] + ' (' + d['Quantity'] + ' ' + d['Unit'] + ', ' + sfMoney_(d['Loss Amount']) + ').',
+      reason: { required: true, visible: true, label: 'Updated Reason *', placeholder: d['Reason'] || 'Enter reason' },
+      confirmLabel: 'Save Reason'
+    }, function (reason) {
+      return withLoader(serverCall('updateDamageLog', authToken, id, { reason: reason, notes: reason })).then(function () {
+        showToast('Damage log ' + id + ' updated.', 'success');
+        sfLoad();
+      });
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  }
+
+  function sfDeleteDamage_(id) {
+    runConfirmedAction({
+      type: 'danger',
+      title: 'Delete & Reverse Damage ' + id + '?',
+      message: 'Restores Factory or Shop FIFO stock and voids the linked P&L damage write-off expense.',
+      reason: { required: true, visible: true, label: 'Delete Reason *', placeholder: 'Why is this damage entry being deleted?' },
+      confirmLabel: 'Reverse Damage'
+    }, function (reason) {
+      return withLoader(serverCall('deleteDamageLog', authToken, id, reason)).then(function () {
+        showToast('Damage ' + id + ' reversed.', 'success');
+        sfLoad();
+      });
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  }
+
+  // ---------------- Event Wiring ----------------
+  sfBindMilkForm_('sfSwMilk');
+  sfBindMilkForm_('sfDoiMilk');
+
+  document.querySelectorAll('#sfTabBar .tab-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () { sfSwitchTab_(btn.dataset.sftab); });
+  });
+
+  document.querySelectorAll('[data-sfdmgfilter]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      sfState.dmgFilter = btn.dataset.sfdmgfilter;
+      document.querySelectorAll('[data-sfdmgfilter]').forEach(function (b) {
+        b.classList.toggle('btn-primary', b === btn);
+      });
+      sfRenderDamageTable_();
+    });
+  });
+
+  document.getElementById('sfRunBtn').addEventListener('click', sfLoad);
+  document.getElementById('sfTodayBtn').addEventListener('click', function () {
+    var t = sfTodayIso_();
+    document.getElementById('sfFrom').value = t;
+    document.getElementById('sfTo').value = t;
+    sfLoad();
+  });
+  document.getElementById('sfMonthBtn').addEventListener('click', function () {
+    document.getElementById('sfFrom').value = sfMonthStartIso_();
+    document.getElementById('sfTo').value = sfTodayIso_();
+    sfLoad();
+  });
+  document.getElementById('sfSeedBtn').addEventListener('click', function () {
+    withLoader(serverCall('seedSweetFactoryProducts', authToken)).then(function (res) {
+      showToast('Added ' + res.created + ' default Sweets & 6 Doi products.', 'success');
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.getElementById('sfSwMilkSaveBtn').addEventListener('click', function () { sfSaveMilk_('Sweets', 'sfSwMilk'); });
+  document.getElementById('sfSwMilkCancelEdit').addEventListener('click', function () { sfResetMilkForm_('Sweets', 'sfSwMilk'); });
+  document.getElementById('sfDoiMilkSaveBtn').addEventListener('click', function () { sfSaveMilk_('Doi', 'sfDoiMilk'); });
+  document.getElementById('sfDoiMilkCancelEdit').addEventListener('click', function () { sfResetMilkForm_('Doi', 'sfDoiMilk'); });
+
+  document.getElementById('sfSwBatchMilk').addEventListener('change', function () {
+    var id = this.value;
+    var m = (sfState.data && sfState.data.openMilkPurchases || []).filter(function (x) { return x['Milk Purchase ID'] === id; })[0];
+    if (m) document.getElementById('sfSwBatchMilkKg').value = m['Remaining Kg'] || '';
+  });
+  document.getElementById('sfDoiBatchMilk').addEventListener('change', function () {
+    var id = this.value;
+    var m = (sfState.data && sfState.data.openMilkPurchases || []).filter(function (x) { return x['Milk Purchase ID'] === id; })[0];
+    if (m) document.getElementById('sfDoiBatchMilkKg').value = m['Remaining Kg'] || '';
+  });
+
+  document.getElementById('sfSwBatchSaveBtn').addEventListener('click', function () {
+    var editId = document.getElementById('sfSwBatchEditId').value;
+    var customName = document.getElementById('sfSwBatchCustomName').value.trim();
+    var prodId = customName ? '' : document.getElementById('sfSwBatchProduct').value;
+    var payload = {
+      date: document.getElementById('sfSwBatchDate').value,
+      milkPurchaseId: document.getElementById('sfSwBatchMilk').value,
+      milkUsedKg: document.getElementById('sfSwBatchMilkKg').value,
+      chhanaKg: document.getElementById('sfSwBatchChhana').value,
+      productId: prodId,
+      sweetName: customName,
+      madeKg: document.getElementById('sfSwBatchMadeKg').value,
+      karigorName: document.getElementById('sfSwBatchKarigor').value,
+      notes: document.getElementById('sfSwBatchNotes').value
+    };
+    var call = editId
+      ? serverCall('updateSweetBatch', authToken, editId, payload)
+      : serverCall('createSweetBatch', authToken, payload);
+    withLoader(call).then(function () {
+      showToast(editId ? 'Sweet batch updated.' : 'Sweet batch saved.', 'success');
+      document.getElementById('sfSwBatchEditId').value = '';
+      document.getElementById('sfSwBatchCancelEdit').hidden = true;
+      document.getElementById('sfSwBatchTitle').innerHTML = '2. Make Chhana &amp; Misti / Sandesh <span class="bn-hint" style="display:inline;">— ছানা ও মিষ্টি তৈরি</span>';
+      document.getElementById('sfSwBatchSaveBtn').textContent = 'Save Sweets Batch';
+      ['sfSwBatchMilkKg', 'sfSwBatchChhana', 'sfSwBatchCustomName', 'sfSwBatchMadeKg', 'sfSwBatchKarigor', 'sfSwBatchNotes'].forEach(function (id) {
+        document.getElementById(id).value = '';
+      });
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.getElementById('sfSwBatchCancelEdit').addEventListener('click', function () {
+    document.getElementById('sfSwBatchEditId').value = '';
+    this.hidden = true;
+    document.getElementById('sfSwBatchTitle').innerHTML = '2. Make Chhana &amp; Misti / Sandesh <span class="bn-hint" style="display:inline;">— ছানা ও মিষ্টি তৈরি</span>';
+    document.getElementById('sfSwBatchSaveBtn').textContent = 'Save Sweets Batch';
+  });
+
+  document.getElementById('sfDoiBatchSaveBtn').addEventListener('click', function () {
+    var editId = document.getElementById('sfDoiBatchEditId').value;
+    if (editId) {
+      var updPayload = {
+        date: document.getElementById('sfDoiBatchDate').value,
+        shift: document.getElementById('sfDoiBatchShift').value,
+        milkUsedKg: document.getElementById('sfDoiBatchMilkKg').value,
+        doiType: document.getElementById('sfDoiEditType').value,
+        potsMade: document.getElementById('sfDoiEditPots').value,
+        karigorName: document.getElementById('sfDoiBatchKarigor').value,
+        notes: document.getElementById('sfDoiBatchNotes').value
+      };
+      withLoader(serverCall('updateDoiBatch', authToken, editId, updPayload)).then(function () {
+        showToast('Doi batch updated.', 'success');
+        document.getElementById('sfDoiBatchCancelEdit').click();
+        sfLoad();
+      }).catch(function (err) { showToast(err.message, 'error'); });
+      return;
+    }
+
+    var items = [];
+    document.querySelectorAll('#sfDoiPotInputs .sf-doi-pot-input').forEach(function (inp) {
+      var pots = parseFloat(inp.value) || 0;
+      if (pots > 0) items.push({ doiType: inp.dataset.doitype, potsMade: pots });
+    });
+    if (!items.length) { showToast('Enter pot count for at least one Doi type.', 'error'); return; }
+
+    var payload = {
+      date: document.getElementById('sfDoiBatchDate').value,
+      shift: document.getElementById('sfDoiBatchShift').value,
+      milkPurchaseId: document.getElementById('sfDoiBatchMilk').value,
+      milkUsedKg: document.getElementById('sfDoiBatchMilkKg').value,
+      karigorName: document.getElementById('sfDoiBatchKarigor').value,
+      notes: document.getElementById('sfDoiBatchNotes').value,
+      items: items
+    };
+    withLoader(serverCall('createDoiBatch', authToken, payload)).then(function (res) {
+      showToast('Saved ' + res.totalPots + ' Doi pots across ' + res.batchIds.length + ' batch(es).', 'success');
+      document.querySelectorAll('#sfDoiPotInputs .sf-doi-pot-input').forEach(function (inp) { inp.value = ''; });
+      document.getElementById('sfDoiBatchMilkKg').value = '';
+      document.getElementById('sfDoiBatchNotes').value = '';
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.getElementById('sfDoiBatchCancelEdit').addEventListener('click', function () {
+    document.getElementById('sfDoiBatchEditId').value = '';
+    this.hidden = true;
+    document.getElementById('sfDoiMultiPotWrap').hidden = false;
+    document.getElementById('sfDoiSingleEditWrap').hidden = true;
+    document.getElementById('sfDoiBatchTitle').innerHTML = '2. Karigor Doi Pots Entry <span class="bn-hint" style="display:inline;">— বিকাল/রাতে কারিগরের হাড়ি এন্ট্রি</span>';
+    document.getElementById('sfDoiBatchSaveBtn').textContent = 'Save Doi Pots';
+  });
+
+  document.getElementById('sfDoiNotSetBtn').addEventListener('click', function () {
+    var milkId = document.getElementById('sfDoiBatchMilk').value;
+    if (!milkId) { showToast('Select the Doi Milk batch first.', 'error'); return; }
+    sfQuickFullMilkDamage_(milkId);
+  });
+
+  document.getElementById('sfDispSide').addEventListener('change', sfRenderDispatchDropdown_);
+  document.getElementById('sfDispBatch').addEventListener('change', function () {
+    var side = document.getElementById('sfDispSide').value;
+    var list = side === 'Doi' ? (sfState.data && sfState.data.openDoiBatches || []) : (sfState.data && sfState.data.openSweetBatches || []);
+    var b = list.filter(function (x) { return x['Batch ID'] === this.value; }.bind(this))[0];
+    if (b) document.getElementById('sfDispQty').value = side === 'Doi' ? b['Factory Stock Pcs'] : b['Factory Stock Kg'];
+  });
+  document.getElementById('sfDispSaveBtn').addEventListener('click', function () {
+    var payload = {
+      date: document.getElementById('sfDispDate').value,
+      side: document.getElementById('sfDispSide').value,
+      batchId: document.getElementById('sfDispBatch').value,
+      qty: document.getElementById('sfDispQty').value,
+      notes: document.getElementById('sfDispNotes').value
+    };
+    withLoader(serverCall('dispatchFactoryToShop', authToken, payload)).then(function (res) {
+      showToast('Dispatched to Shop (Lot ' + res.stockLotId + '). Ready for POS sale!', 'success');
+      document.getElementById('sfDispQty').value = '';
+      document.getElementById('sfDispNotes').value = '';
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.getElementById('sfFDmgSide').addEventListener('change', sfRenderFactoryDamageDropdown_);
+  document.getElementById('sfFDmgStage').addEventListener('change', sfRenderFactoryDamageDropdown_);
+  document.getElementById('sfFDmgSaveBtn').addEventListener('click', function () {
+    var stage = document.getElementById('sfFDmgStage').value;
+    var refId = document.getElementById('sfFDmgRef').value;
+    var payload = {
+      date: document.getElementById('sfFDmgDate').value,
+      side: document.getElementById('sfFDmgSide').value,
+      damageStage: stage,
+      milkPurchaseId: stage === 'Raw_Milk_Failed' ? refId : '',
+      batchId: stage === 'Factory_Finished' ? refId : '',
+      qty: document.getElementById('sfFDmgQty').value,
+      fullBatch: document.getElementById('sfFDmgFull').checked,
+      reason: document.getElementById('sfFDmgReason').value
+    };
+    withLoader(serverCall('recordFactoryDamage', authToken, payload)).then(function (res) {
+      showToast('Factory Damage ' + res.damageId + ' logged (' + sfMoney_(res.lossAmount) + ').', 'success');
+      document.getElementById('sfFDmgQty').value = '';
+      document.getElementById('sfFDmgReason').value = '';
+      document.getElementById('sfFDmgFull').checked = false;
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.getElementById('sfSDmgSide').addEventListener('change', sfRenderShopDamageDropdown_);
+  document.getElementById('sfSDmgSaveBtn').addEventListener('click', function () {
+    var payload = {
+      date: document.getElementById('sfSDmgDate').value,
+      side: document.getElementById('sfSDmgSide').value,
+      productId: document.getElementById('sfSDmgProduct').value,
+      qty: document.getElementById('sfSDmgQty').value,
+      reason: document.getElementById('sfSDmgReason').value,
+      notes: document.getElementById('sfSDmgNotes').value
+    };
+    withLoader(serverCall('recordShopDamage', authToken, payload)).then(function (res) {
+      showToast('Shop Damage ' + res.damageId + ' logged (' + sfMoney_(res.lossAmount) + ').', 'success');
+      document.getElementById('sfSDmgQty').value = '';
+      document.getElementById('sfSDmgReason').value = '';
+      document.getElementById('sfSDmgNotes').value = '';
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var origGoToPage = goToPage;
+    goToPage = function (key) {
+      origGoToPage(key);
+      if (key === 'sweetFactory') sfLoad();
+    };
+    if (typeof registerPageReload === 'function') {
+      registerPageReload('sweetFactory', sfLoad);
+    }
+  });
+</script>

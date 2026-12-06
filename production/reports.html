@@ -1,11 +1,7 @@
 <!--
   reports.html
-  Replaces the "Coming in Phase 5" placeholder. Five reports behind the
-  same .tabs / .tab-btn / .tab-panel pattern purchase.html already uses,
-  all scoped to #page-reports so nothing leaks into other modules.
-
-  Only new CSS is the print block at the bottom, scoped to body.printing —
-  no shared selector is touched.
+  Six native ERP reports including Full Double-Entry Balance Sheet with
+  Factory Inventory (Milk & WIP) asset line for Nobabi Sweets ERP.
 -->
 
 <div class="toolbar">
@@ -129,8 +125,6 @@
     <h3 style="font-size:14px; margin-bottom:6px;">Stock / lot ledger mismatch <span class="bn-hint" style="display:inline;">— মালের হিসাব মিলছে না</span></h3>
     <p style="font-size:12px; margin:0 0 10px; color:var(--color-text-muted);">
       <span id="rkMismatchCount"></span> product(s) where Current Stock and the sum of remaining lot quantities disagree.
-      Current Stock is the fast-read cache; the lot ledger is the ledger. They should always match &mdash; a gap usually
-      means stock was written by a path that skipped the lot ledger.
     </p>
     <div class="table-scroll">
       <table>
@@ -201,9 +195,7 @@
   <div class="card" id="rfCoverageCard" style="margin-bottom:20px; border-left:3px solid var(--color-warning, #b7791f);" hidden>
     <h3 style="font-size:14px; margin-bottom:6px;">Profit is overstated for this range <span class="bn-hint" style="display:inline;">— লাভ পুরোপুরি সঠিক নয়</span></h3>
     <p style="font-size:12px; margin:0 0 8px; color:var(--color-text-muted);">
-      <strong id="rfMissingCount"></strong> of <strong id="rfTotalCount"></strong> invoices in this range have no lot data,
-      so they contribute revenue but zero cost. These are almost always sales made before the FIFO lot system existed.
-      Everything below is optimistic by roughly the cost of those invoices.
+      <strong id="rfMissingCount"></strong> of <strong id="rfTotalCount"></strong> invoices in this range have no lot data.
     </p>
     <div class="table-scroll">
       <table>
@@ -218,7 +210,7 @@
     <div class="stat-card"><div class="stat-label">Cost of Goods Sold</div><div class="stat-value" id="rfCogs">--</div></div>
     <div class="stat-card"><div class="stat-label">Gross Profit</div><div class="stat-value" id="rfGross">--</div></div>
     <div class="stat-card"><div class="stat-label">Gross Margin</div><div class="stat-value" id="rfGrossPct">--</div></div>
-    <div class="stat-card"><div class="stat-label">Expenses</div><div class="stat-value" id="rfExpenses">--</div></div>
+    <div class="stat-card"><div class="stat-label">Expenses &amp; Damage</div><div class="stat-value" id="rfExpenses">--</div></div>
     <div class="stat-card"><div class="stat-label">Customer Discount Given</div><div class="stat-value" id="rfCustSettleDiscount">--</div></div>
     <div class="stat-card"><div class="stat-label">Supplier Discount Received</div><div class="stat-value" id="rfSupSettleDiscount">--</div></div>
     <div class="stat-card"><div class="stat-label">Purchase Discount Income</div><div class="stat-value" id="rfPurchaseDiscount">--</div></div>
@@ -247,7 +239,7 @@
   </div>
 
   <div class="card">
-    <h3 style="font-size:14px; margin-bottom:10px;">Expenses by Category <span class="bn-hint" style="display:inline;">— ধরন অনুযায়ী খরচ</span></h3>
+    <h3 style="font-size:14px; margin-bottom:10px;">Expenses &amp; Damage by Category <span class="bn-hint" style="display:inline;">— ধরন অনুযায়ী খরচ ও ড্যামেজ</span></h3>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Category</th><th class="num">Entries</th><th class="num">Amount</th></tr></thead>
@@ -261,8 +253,8 @@
 <!-- ---------------------------------------------------- Balance Sheet -->
 <div class="tab-panel" id="rptBalanceSheet" hidden>
   <p style="font-size:12px; color:var(--color-text-muted); margin:0 0 12px;">
-    Full double-entry snapshot as of <strong id="rbAsOf">--</strong> &mdash; live balances across Cash, Bank, Inventory,
-    Receivables, Payables, Loans, Owner Capital, and lifetime Retained Earnings (Assets = Liabilities + Equity).
+    Full double-entry snapshot as of <strong id="rbAsOf">--</strong> &mdash; live balances across Cash, Bank, Shop Inventory,
+    Factory Inventory (Milk &amp; WIP), Receivables, Payables, Loans, Owner Capital, and lifetime Retained Earnings (Assets = Liabilities + Equity).
   </p>
 
   <div class="card" style="margin-bottom:20px;">
@@ -270,7 +262,8 @@
     <div class="totals-row"><span>Cash</span><span class="v" id="rbCash">--</span></div>
     <div class="totals-row"><span>Bank</span><span class="v" id="rbBank">--</span></div>
     <div class="totals-row"><span>Mobile Banking</span><span class="v" id="rbMobileBanking">--</span></div>
-    <div class="totals-row"><span>Inventory (FIFO Cost)</span><span class="v" id="rbInventory">--</span></div>
+    <div class="totals-row"><span>Shop Inventory (FIFO Cost)</span><span class="v" id="rbInventory">--</span></div>
+    <div class="totals-row"><span>Factory Inventory (Milk &amp; WIP)</span><span class="v" id="rbFactoryInventory">--</span></div>
     <div class="totals-row"><span>Customer Receivables (Due)</span><span class="v" id="rbCustReceivable">--</span></div>
     <div class="totals-row"><span>Supplier Advances / Credit</span><span class="v" id="rbSupAdvance">--</span></div>
     <div class="totals-row"><span>Vendor Receivables</span><span class="v" id="rbVendorReceivable">--</span></div>
@@ -311,9 +304,6 @@
 </div>
 
 <style>
-  /* Print: hide the app shell and everything except the active report.
-     Scoped to body.printing, which is added only for the duration of the
-     print call, so no shared selector is affected. */
   body.printing .sidebar,
   body.printing .topbar,
   body.printing #toast,
@@ -353,7 +343,6 @@
     if (emptyId) document.getElementById(emptyId).hidden = (rows || []).length > 0;
   }
 
-  // ------------------------------------------------------------ loaders
   function rptLoadSales() {
     return withLoader(serverCall('getSalesReport', authToken, rptFilters_())).then(function (d) {
       rptSet_('rsInvoices', d.totals.invoices);
@@ -506,6 +495,7 @@
       rptSet_('rbBank', rptMoney_(d.assets.bank));
       rptSet_('rbMobileBanking', rptMoney_(d.assets.mobileBanking));
       rptSet_('rbInventory', rptMoney_(d.assets.inventory));
+      rptSet_('rbFactoryInventory', rptMoney_(d.assets.factoryInventory || 0));
       rptSet_('rbCustReceivable', rptMoney_(d.assets.customerReceivable || 0));
       rptSet_('rbSupAdvance', rptMoney_(d.assets.supplierAdvance || 0));
       rptSet_('rbVendorReceivable', rptMoney_(d.assets.vendorReceivable || 0));
@@ -564,7 +554,6 @@
     rptBalanceSheet: rptLoadBalanceSheet
   };
 
-  /** Loads the active tab only — running all five on every date change would be five full passes over the sheets. */
   function rptRunActive_(force) {
     var tab = rptState.activeTab;
     if (!force && rptState.loaded[tab]) return Promise.resolve();
@@ -583,7 +572,6 @@
     }).catch(function (err) { showToast(err.message, 'error'); });
   }
 
-  // ------------------------------------------------------------ wiring
   document.querySelectorAll('#page-reports .tab-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
       document.querySelectorAll('#page-reports .tab-btn').forEach(function (b) {
@@ -598,7 +586,7 @@
   });
 
   document.getElementById('rptRunBtn').addEventListener('click', function () {
-    rptState.loaded = {};           // date range changed — every tab is stale
+    rptState.loaded = {};
     rptRunActive_(true);
   });
 
@@ -632,8 +620,6 @@
     document.getElementById('rptPrintHeader').hidden = false;
     document.body.classList.add('printing');
     window.print();
-    // Restore straight after: print() blocks until the dialog closes in
-    // every browser this app targets.
     document.body.classList.remove('printing');
     document.getElementById('rptPrintHeader').hidden = true;
   });
