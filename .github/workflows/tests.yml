@@ -1,0 +1,23 @@
+name: ERP Node Tests (Phases 1-5)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run all Phase 1-5 Node tests
+        run: node --test --test-reporter=spec tests/*.test.js

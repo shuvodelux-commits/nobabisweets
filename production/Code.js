@@ -1,13 +1,8 @@
 /**
  * Code.gs
  * ---------------------------------------------------------------------
- * MERGED FINAL VERSION: two menu items added to onOpen - "Create First
- * Administrator" (UserManagement.gs) and "Backfill Bank Opening
- * Balances" (BankLedger.gs). Nothing else changed.
- *
- * Web app entry point. Keep this file thin — it only wires the HTTP
- * request to index.html and gives every partial a way to include
- * style.html / javascript.html / the page files.
+ * Web app entry point for Nobabi Sweets ERP. Keeps the HTTP entry thin
+ * and provides the Google Sheet administration menu.
  * ---------------------------------------------------------------------
  */
 
@@ -17,8 +12,7 @@ function doGet(e) {
     const settings = getSettingsMap_();
     if (settings['Shop Name']) title = settings['Shop Name'];
   } catch (err) {
-    // Sheet not set up yet — fall back to the default title, the app
-    // shell itself will prompt for setup once it loads.
+    // Sheet not set up yet — fall back to default title
   }
 
   return HtmlService.createTemplateFromFile('index')
@@ -28,7 +22,7 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
-/** Lets index.html pull in style.html / javascript.html / page partials via <?!= include('name'); ?> */
+/** Lets index.html pull in style.html / nobabiTheme.html / javascript.html / page partials via <?!= include('name'); ?> */
 function include(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
 }
@@ -36,11 +30,12 @@ function include(filename) {
 /** Adds a menu inside the Google Sheet for first-time setup and quick access to the app. */
 function onOpen() {
   SpreadsheetApp.getUi()
-    .createMenu('Hardware ERP')
+    .createMenu('Nobabi Sweets ERP')
     .addItem('Setup / Repair System', 'setupSystem_')
     .addItem('Create First Administrator', 'createFirstAdmin_')
     .addItem('Open App URL', 'showAppUrl_')
     .addSeparator()
+    .addItem('Seed Default Sweets & Doi Products', 'seedSweetFactoryProductsMenu_')
     .addItem('Load Demo Data', 'seedDemoData_')
     .addItem('Backfill Bank Opening Balances', 'backfillBankOpeningEntries_')
     .addItem('Sync ID Counters (after manual edits)', 'syncIdCounters_')
