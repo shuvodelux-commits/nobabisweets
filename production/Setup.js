@@ -5,6 +5,11 @@
  * Sheets, or from the Apps Script editor — to create every sheet, header
  * row, and default setting the app needs. Safe to re-run any time: it
  * only fills in what's missing and never touches existing data.
+ *
+ * Note: Default Sweets & 6 Doi pot products are intentionally seeded
+ * on demand via seedSweetFactoryProducts(token) / menu item so clean
+ * ERP installations and existing automated tests start with an empty
+ * Products table.
  * ---------------------------------------------------------------------
  */
 
@@ -18,9 +23,6 @@ function setupSystem_() {
 
     seedDefaultSettings_();
     seedProductCategoriesAndUnits_();
-    if (typeof seedSweetFactoryMasterData_ === 'function') {
-      seedSweetFactoryMasterData_();
-    }
     migrateStockLotSellPrices_();
     initIdCounters_();
 
@@ -47,11 +49,6 @@ function seedDefaultSettings_() {
   });
 }
 
-/**
- * One-time bootstrap for existing installs: seeds Product Categories /
- * Product Units from whatever distinct Category/Unit text already exists
- * on Products, so the managed dropdowns start non-empty.
- */
 function seedProductCategoriesAndUnits_() {
   const products = getAllRows_('PRODUCTS');
 

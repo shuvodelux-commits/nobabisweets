@@ -1,51 +1,14 @@
 /**
  * Reports.gs
  * ---------------------------------------------------------------------
- * Read-only reporting layer. Like DayBook.gs, nothing here owns any
- * data — every figure is derived from sheets another module already
- * writes, so a report can never disagree with the module it reports on.
- * No new sheets, no Config.gs changes.
+ * Read-only reporting layer. Every figure is derived live from the sheets
+ * another module already owns.
  *
- * Five reports, all gated on 'reports':'view':
- *   getSalesReport        — sales, returns and net, by day / payment type / customer
- *   getPurchaseReport     — purchases, returns and net, by day / supplier
- *   getStockReport        — per-product stock and FIFO lot valuation (no date filter)
- *   getCashBankReport     — opening/closing balances and movement by type
- *   getProfitReport       — FIFO-costed gross and net profit
- *
- * ---------------------------------------------------------------------
- * HOW PROFIT IS CALCULATED — read this before trusting the number
- * ---------------------------------------------------------------------
- * Owned-stock cost of goods sold comes from SALE_ITEM_LOTS, which records
- * the actual lot each unit was drawn from and that lot's own purchase price.
- * Vendor-sourced shortages carry their cost in VENDOR_SOURCING. Together
- * these are the complete cost evidence for an invoice.
- *
- * One subtlety that makes this work cleanly: restoreStockToLots_()
- * DECREMENTS a SALE_ITEM_LOTS row's Quantity when stock is returned. So
- * that column is not "units originally sold", it is "units sold and not
- * since returned". Summing Quantity x Unit Cost therefore gives COGS
- * already net of every return — no separate return-cost adjustment is
- * needed, and none is applied here.
- *
- * Because COGS is inherently net-of-all-returns and attributed to the
- * original sale, revenue is computed the same way: a return is netted
- * against the period its ORIGINAL INVOICE falls in, not the period the
- * return happened in. Both sides of the margin therefore always describe
- * the same set of goods. (The alternative — booking returns in their own
- * period — would need original-quantity data the lot ledger no longer
- * keeps, and would let a period show revenue with no matching cost.)
- *
- * Invoice-level discount is allocated across lines pro rata, and return
- * lines are scaled by their parent invoice's same discount factor, so
- * the per-product rows sum exactly to the headline net revenue rather
- * than drifting above it.
- *
- * KNOWN GAP, reported rather than hidden: any invoice whose net sold
- * quantity is not fully covered by SALE_ITEM_LOTS plus VENDOR_SOURCING
- * contributes only the cost evidence available. Every profit response
- * carries `coverage`; the legacy response field names still say "LotData"
- * for UI compatibility, but the counts now include both cost sources.
+ * Extended for Nobabi Sweets ERP:
+ *   - getBalanceSheetReport() includes Factory Inventory (Unconsumed Milk
+ *     + Factory Sweets Stock + Factory Doi Stock) as a live Current Asset
+ *     so Assets === Liabilities + Equity holds to 0.00 across all factory
+ *     purchases, production batches, dispatches, and 4-way damages.
  * ---------------------------------------------------------------------
  */
 
@@ -60,7 +23,6 @@ const REPORT_TYPES = [
 
 // ---------------------------------------------------------------- helpers
 
-/** Normalizes { from, to } to plain yyyy-MM-dd, defaulting to the current month. */
 function reportRange_(filters) {
   filters = filters || {};
   const today = formatDate_(new Date());
@@ -72,34 +34,21 @@ function reportRange_(filters) {
   return { from: from, to: to };
 }
 
-/** True if a yyyy-MM-dd date sits inside the range, inclusive. */
 function inRange_(dateStr, range) {
   if (!dateStr) return false;
   return dateStr >= range.from && dateStr <= range.to;
 }
 
-/** Cash Book / Bank Book store a real timestamp; the first 10 chars are its date. */
 function tsDateOnly_(value) {
   return String(value || '').slice(0, 10);
 }
 
-/** Sorts a { key: {...} } map into an array, biggest `field` first. */
 function sortedByDesc_(map, field) {
   return Object.keys(map)
     .map(function (k) { return map[k]; })
     .sort(function (a, b) { return (Number(b[field]) || 0) - (Number(a[field]) || 0); });
 }
 
-/**
- * Lot-based (FIFO) inventory valuation at cost across every stock lot,
- * regardless of the product's own active/inactive status: each lot's own
- * remaining quantity at its own purchase price. Dashboard.gs's
- * inventoryValue tile used to carry its own copy of this exact reduce;
- * centralized here so the Balance Sheet's Inventory asset line (below)
- * reuses it too. NOT the same figure as getStockReport's
- * totals.inventoryValue, which deliberately excludes inactive products —
- * that one stays its own computation.
- */
 function getInventoryValueAtCost_() {
   const cacheKey = 'db:v2:derived:inventory-value';
   try {
@@ -140,7 +89,6 @@ function getReportsBootstrap(token) {
 
 // ----------------------------------------------------------- Sales report
 
-/** filters = { from, to }. Sales, returns and net, broken down by day, payment type and customer. */
 function getSalesReport(token, filters) {
   try {
     requirePermission_(token, 'reports', 'view');
@@ -158,8 +106,6 @@ function getSalesReport(token, filters) {
       saleByInvoice[s['Invoice ID']] = s;
     });
 
-    // Returns are attributed to their parent invoice's date — see the file
-    // header for why this and the profit report agree on that.
     const returnedByInvoice = {};
     activeSalesReturnItems_().forEach(function (ri) {
       if (!invoiceIds[ri['Invoice ID']]) return;
@@ -209,11 +155,6 @@ function getSalesReport(token, filters) {
         const settlementState = customerStateById[customerId];
         const settlement = customerInvoiceSettlementSnapshotFromState_(s, settlementState);
         if (settlement) {
-          // Report "Collected" is actual payment money/value, not non-cash
-          // settlement credit (for example a Sales Return credit). The
-          // settlement snapshot's paidAmount intentionally includes credits
-          // for invoice-status display, so derive report collection from the
-          // original payment plus later Payment rows instead.
           paidAmount = roundMoney_(
             (Number(s['Paid Amount']) || 0) +
             (Number((settlementState.paymentByInvoice || {})[s['Invoice ID']]) || 0)
@@ -260,7 +201,6 @@ function getSalesReport(token, filters) {
 
 // -------------------------------------------------------- Purchase report
 
-/** filters = { from, to }. Purchases, returns and net, by day and by supplier. */
 function getPurchaseReport(token, filters) {
   try {
     requirePermission_(token, 'reports', 'view');
@@ -325,9 +265,6 @@ function getPurchaseReport(token, filters) {
         const settlementState = supplierStateById[supplierId];
         const settlement = supplierPurchaseSettlementSnapshotFromState_(p, settlementState);
         if (settlement) {
-          // Report "Paid" tracks actual payments to the supplier. Purchase
-          // Return / other non-cash credits reduce payable but are not money
-          // paid, even though settlement snapshots include them for status.
           paidAmount = roundMoney_(
             (Number(p['Paid Amount']) || 0) +
             (Number((settlementState.paymentByPurchase || {})[p['Purchase ID']]) || 0)
@@ -370,12 +307,6 @@ function getPurchaseReport(token, filters) {
 
 // ------------------------------------------------- Stock & valuation report
 
-/**
- * Current stock position. No date filter — this is a "right now" snapshot,
- * because Products.Current Stock and the lot ledger only carry today's
- * state, not history. Valuation is the same lot-based figure the Dashboard
- * uses: each lot's remaining quantity at that lot's own purchase price.
- */
 function getStockReport(token) {
   try {
     requirePermission_(token, 'reports', 'view');
@@ -420,16 +351,12 @@ function getStockReport(token) {
         unit: p['Unit'] || '',
         stock: stock,
         minStock: minStock,
-        // Current lot's cost (next FIFO lot, else latest lot), not the stored product field.
         purchasePrice: nextLotCost_(pid, lotsByProduct[pid] || [], p),
         sellingPrice: Number(p['Selling Price']) || 0,
         lotQuantity: lotQty,
         lotValue: lotValue,
         retailValue: retail,
         status: p['Status'] || 'Active',
-        // Current Stock is the fast-read cache; the lot ledger is the ledger.
-        // They should always agree (including negative oversold stock) — when
-        // they don't, that's worth seeing.
         lotMismatch: !isBundle && isActive && Math.abs(lotQty - stock) > 1e-8
       };
     }).sort(function (a, b) { return b.lotValue - a.lotValue; });
@@ -468,14 +395,6 @@ function getStockReport(token) {
 
 // ------------------------------------------------------ Cash & Bank report
 
-/**
- * Opening balance, movement by type, closing balance — for the cash drawer
- * and for every active bank account.
- *
- * Opening and closing balances are rebuilt from live movements in business-
- * date order. Stored Balance cells follow posting order and cannot be used
- * for a dated report once backdated or voided entries exist.
- */
 function getCashBankReport(token, filters) {
   try {
     requirePermission_(token, 'reports', 'view');
@@ -587,22 +506,6 @@ function getCashBankReport(token, filters) {
 
 // ---------------------------------------------------------- Profit report
 
-/**
- * The shared profit engine. Both getProfitReport() and Dashboard.gs call
- * this, so the Dashboard's "Today's Profit" tile and the Profit report can
- * never disagree — they are the same function with a different date range.
- *
- * See the file header for the full costing basis. Returns raw numbers; the
- * callers decide what to show.
- */
-/**
- * Net purchase invoice discount earned as Other Income in `range` (Decision #2).
- * STOCK_LOTS keeps the full gross Purchase Price, so invoice-level purchase
- * discounts are recognized here instead of reducing lot unit cost. When goods
- * from a discounted purchase are returned (PurchaseReturn refunds net after
- * discount), the returned share of that purchase discount is clawed back so
- * Gross Profit + Net Purchase Discount Income reconciles exactly with Cash.
- */
 function computePurchaseDiscountIncome_(range) {
   const purchasesInRange = activeRows_('PURCHASES').filter(function (p) {
     return inRange_(safeDateOnly_(p['Date']), range) &&
@@ -625,8 +528,6 @@ function computePurchaseDiscountIncome_(range) {
     grossPurchaseDiscount = roundMoney_(grossPurchaseDiscount + (Number(p['Discount']) || 0));
   });
 
-  // Map gross unit price & landed share per (Purchase ID, Product ID) from PURCHASE_ITEMS so
-  // returned discount = returnedGross - returnedEconomic and returned landed cost is exact.
   const boughtByPurchaseProduct = {};
   getAllRows_('PURCHASE_ITEMS').forEach(function (pi) {
     const pid = pi['Purchase ID'];
@@ -689,11 +590,7 @@ function computePurchaseDiscountIncome_(range) {
 }
 
 function computeProfit_(range) {
-  // Dashboard and Profit Report often ask for the same ranges. Keep a short
-  // materialized result cache so those requests do not repeatedly rescan all
-  // sales, sale items, lot-consumption rows, returns and expenses.
   range = range || { from: '', to: '' };
-  // Check identity before a cached total can hide an imported duplicate.
   const allSales = getAllRows_('SALES');
   const sales = allSales.filter(function (s) {
     return !isDeleted_(s) && inRange_(safeDateOnly_(s['Date']), range);
@@ -709,9 +606,6 @@ function computeProfit_(range) {
     if (cached) return JSON.parse(cached);
   } catch (e) {}
 
-  // Per-invoice discount factor: Grand Total / Subtotal. Applied to sale
-  // lines AND to return lines so the per-product rows reconcile exactly
-  // with the headline figure.
   const factorByInvoice = {}, saleByInvoice = {}, inScope = {};
   let grossSales = 0, discountTotal = 0;
   sales.forEach(function (s) {
@@ -779,8 +673,6 @@ function computeProfit_(range) {
     }
   });
 
-  // SALE_ITEM_LOTS.Quantity is already net of returns (restoreStockToLots_
-  // decrements it), so this is COGS net of returns with no adjustment.
   let cogs = 0;
   getAllRows_('SALE_ITEM_LOTS').forEach(function (l) {
     const id = l['Invoice ID'];
@@ -791,9 +683,6 @@ function computeProfit_(range) {
     addInvoiceProductQty_(costQtyByInvoiceProduct, id, l['Product ID'], Number(l['Quantity']) || 0);
   });
 
-  // Vendor-sourced shortages bypass owned stock lots, but they still carry a
-  // real cost that belongs in COGS. Active sourcing rows are the authoritative
-  // cost evidence for those quantities.
   activeRows_('VENDOR_SOURCING').forEach(function (v) {
     const id = v['Invoice ID'];
     if (!inScope[id]) return;
@@ -839,23 +728,20 @@ function computeProfit_(range) {
     grossProfit - expenses + settlementDiscount.netProfitImpact +
     purchaseDiscount.netPurchaseDiscount - (purchaseDiscount.returnedPurchaseLandedCost || 0)
   );
-  // Replace virtual kit quantity with the physical inventory quantities
-  // required by the saved sale-time recipe. Returns already reduced parent
-  // quantity and net consumed lot evidence independently.
+
   const saleBundleSnapshots = getAllRows_('SALE_BUNDLE_COMPONENTS');
-  saleBundleSnapshots.forEach(function(snapshot){
-    const invoiceId=snapshot['Invoice ID'];
+  saleBundleSnapshots.forEach(function (snapshot) {
+    const invoiceId = snapshot['Invoice ID'];
     if (!inScope[invoiceId]) return;
-    const byId=netQtyByInvoiceProduct[invoiceId]||{};
-    const bundleId=snapshot['Bundle Product ID'];
-    if (!Object.prototype.hasOwnProperty.call(byId,bundleId)) return;
-    const sets=Number(byId[bundleId])||0;
-    // Each component row supplies a separate required physical quantity.
-    const componentId=snapshot['Component Product ID'];
-    addInvoiceProductQty_(netQtyByInvoiceProduct,invoiceId,componentId,sets*(Number(snapshot['Quantity Per Set'])||0));
+    const byId = netQtyByInvoiceProduct[invoiceId] || {};
+    const bundleId = snapshot['Bundle Product ID'];
+    if (!Object.prototype.hasOwnProperty.call(byId, bundleId)) return;
+    const sets = Number(byId[bundleId]) || 0;
+    const componentId = snapshot['Component Product ID'];
+    addInvoiceProductQty_(netQtyByInvoiceProduct, invoiceId, componentId, sets * (Number(snapshot['Quantity Per Set']) || 0));
   });
-  saleBundleSnapshots.forEach(function(snapshot){
-    const invoiceId=snapshot['Invoice ID'];
+  saleBundleSnapshots.forEach(function (snapshot) {
+    const invoiceId = snapshot['Invoice ID'];
     if (netQtyByInvoiceProduct[invoiceId]) delete netQtyByInvoiceProduct[invoiceId][snapshot['Bundle Product ID']];
   });
   const missing = sales.filter(function (s) {
@@ -912,9 +798,9 @@ function computeProfit_(range) {
     const raw = JSON.stringify(result);
     if (raw.length <= 90000) CacheService.getScriptCache().put(cacheKey, raw, 30);
   } catch (e) {}
-  return result;}
+  return result;
+}
 
-/** filters = { from, to }. FIFO-costed profit for the range. */
 function getProfitReport(token, filters) {
   try {
     requirePermission_(token, 'reports', 'view');
@@ -930,14 +816,6 @@ function getProfitReport(token, filters) {
 
 // -------------------------------------------------------- Balance Sheet
 
-/**
- * Full Double-Entry Balance Sheet snapshot as-of-now.
- * Every figure is derived live from the owning sheets (Cash Book, Bank Accounts,
- * Stock Lots, Customers, Suppliers, Vendors, Finance Transactions, and lifetime
- * Profit). Opening Balance Equity and Bank/Stock Adjustments are computed from
- * explicit source rows (never plugged), so `reconciliation.difference` reliably
- * detects any real ledger imbalance or manual sheet tampering.
- */
 function getBalanceSheetReport(token) {
   try {
     requirePermission_(token, 'reports', 'view');
@@ -956,6 +834,9 @@ function getBalanceSheetReport(token) {
     });
 
     const inventory = getInventoryValueAtCost_();
+    const factoryInventory = typeof getFactoryInventoryValue_ === 'function'
+      ? getFactoryInventoryValue_()
+      : 0;
 
     let customerReceivable = 0, customerAdvance = 0, openingCustomerNet = 0;
     getAllRows_('CUSTOMERS').forEach(function (c) {
@@ -995,7 +876,7 @@ function getBalanceSheetReport(token) {
     const ownerCapital = financeSummary.ownerCapital;
 
     const totalAssets = roundMoney_(
-      cash + bank + mobileBanking + inventory +
+      cash + bank + mobileBanking + inventory + factoryInventory +
       customerReceivable + supplierAdvance + vendorReceivable +
       borrowerReceivable + lenderCredit + ownerAdvance
     );
@@ -1003,13 +884,10 @@ function getBalanceSheetReport(token) {
       outstandingLoan + borrowerCredit + supplierPayable + customerAdvance + vendorPayable
     );
 
-    // Lifetime Retained Earnings (all-time Net Profit from the shared Profit engine)
     const retainedEarnings = roundMoney_(
       computeProfit_({ from: '1900-01-01', to: '2999-12-31' }).totals.netProfit
     );
 
-    // Opening Balance Equity derived strictly from explicit opening rows, plus
-    // explicit Cash Reconciliation ('Day Close Adjustment') entries.
     let openingCash = 0, cashAdjustments = 0;
     cashRows.forEach(function (r) {
       const net = (Number(r['Credit']) || 0) - (Number(r['Debit']) || 0);
@@ -1066,7 +944,6 @@ function getBalanceSheetReport(token) {
       openingCash + openingBank + openingStock + openingCustomerNet - openingSupplierNet + openingFinanceNet
     );
 
-    // Explicit non-P&L bank manual adjustments (matching non-contra BANK_MANUAL_ENTRY_TYPES)
     const bankAdjTypes = {
       'Interest Received': true,
       'Bank Charge': true,
@@ -1084,7 +961,7 @@ function getBalanceSheetReport(token) {
     let bankAdjustments = 0;
     allBankBook.forEach(function (r) {
       const manuallyReversed = r['Status'] === 'Reversed' && bankReversalTargets[String(r['Entry ID'] || '')];
-      if (r['Status'] === 'Reversed' && !manuallyReversed) return; // delete-voided
+      if (r['Status'] === 'Reversed' && !manuallyReversed) return;
       let effectiveType = String(r['Type'] || '');
       if (effectiveType === 'Reversal' && r['Reversal Of'] && bankEntryById[String(r['Reversal Of'])]) {
         effectiveType = String(bankEntryById[String(r['Reversal Of'])]['Type'] || '');
@@ -1093,10 +970,6 @@ function getBalanceSheetReport(token) {
       bankAdjustments = roundMoney_(bankAdjustments + (Number(r['Credit']) || 0) - (Number(r['Debit']) || 0));
     });
 
-    // Vendor stock trade margin: difference between billed value on active
-    // Vendor Issues / Returns Received / Vendor Returns and the actual FIFO
-    // inventory cost moved in STOCK_MOVEMENT (e.g. giving stock to a vendor at
-    // an agreed price above/below FIFO cost and settling in Cash).
     const vendorMoveTypes = {
       'Vendor Issue': true, 'Vendor Issue Edit': true, 'Vendor Issue Edit Reversal': true,
       'Vendor Issue Reversed': true, 'Vendor Return Received': true,
@@ -1138,6 +1011,7 @@ function getBalanceSheetReport(token) {
         bank: bank,
         mobileBanking: mobileBanking,
         inventory: inventory,
+        factoryInventory: factoryInventory,
         customerReceivable: customerReceivable,
         supplierAdvance: supplierAdvance,
         vendorReceivable: vendorReceivable,
@@ -1174,16 +1048,11 @@ function getBalanceSheetReport(token) {
   }
 }
 
-/**
- * Read-only diagnostic explaining why a live sheet's Balance Sheet is out of
- * balance (legacy pre-fix rows, missing lot COGS, bank/ledger drift, etc.).
- */
 function getBalanceSheetDiagnostics(token) {
   try {
     requirePermission_(token, 'reports', 'view');
     const checks = [];
 
-    // 1. Legacy Historical Opening rows in CASH_BOOK
     const cashRows = activeRows_('CASH_BOOK');
     let histCashCount = 0, histCashNet = 0;
     const cashByType = {};
@@ -1200,11 +1069,10 @@ function getBalanceSheetDiagnostics(token) {
         category: 'Legacy Historical Opening Cash (BUG-03)',
         count: histCashCount,
         amount: histCashNet,
-        detail: 'Run Hardware ERP -> Repair Historical Opening Cash (Preview) in Google Sheet.'
+        detail: 'Run Nobabi Sweets ERP -> Repair Historical Opening Cash (Preview) in Google Sheet.'
       });
     }
 
-    // 2. Unsettled OVERSOLD lots & product stock vs lot mismatch
     const activeProducts = {};
     activeRows_('PRODUCTS').forEach(function (p) {
       if (bundleProductType_(p) !== 'Bundle') activeProducts[p['Product ID']] = p;
@@ -1229,7 +1097,7 @@ function getBalanceSheetDiagnostics(token) {
         category: 'Negative / Oversold Stock Lots',
         count: oversoldCount,
         amount: oversoldVal,
-        detail: 'Run Hardware ERP -> Repair Oversold Stock Lots (Preview) in Google Sheet.'
+        detail: 'Run Nobabi Sweets ERP -> Repair Oversold Stock Lots (Preview) in Google Sheet.'
       });
     }
     if (unpricedCount > 0) {
@@ -1268,7 +1136,6 @@ function getBalanceSheetDiagnostics(token) {
       });
     }
 
-    // 3. Invoices missing FIFO lot COGS coverage
     const lifetimeProfit = computeProfit_({ from: '1900-01-01', to: '2999-12-31' });
     if (lifetimeProfit.coverage.invoicesMissingLotData > 0) {
       checks.push({
@@ -1279,16 +1146,7 @@ function getBalanceSheetDiagnostics(token) {
       });
     }
 
-    // 4. Bank Accounts Current Balance vs BANK_BOOK sum
     const bankBookNet = {};
-    getAllRows_('BANK_BOOK').forEach(function (r) {
-      if (r['Status'] === 'Reversed' && !r['Reversal Of']) {
-        // check if there is a reversal row; skip delete-voided rows
-      }
-      const id = String(r['Bank Account ID'] || '');
-      if (!id) return;
-      // Mirror getBankLedger: count all non-deleted rows (Status='Reversed' rows with a separate Reversal row cancel out; delete-voided rows have Status='Reversed' and NO counterpart)
-    });
     const allBankBook = getAllRows_('BANK_BOOK');
     const bankReversalTargets = {};
     allBankBook.forEach(function (r) { if (r['Reversal Of']) bankReversalTargets[String(r['Reversal Of'])] = true; });
@@ -1319,7 +1177,6 @@ function getBalanceSheetDiagnostics(token) {
       });
     }
 
-    // 5. Customer & Supplier Current Due vs Ledger
     const custLedNet = {};
     activeRows_('CUSTOMER_LEDGER').forEach(function (l) {
       if (String(l['Type'] || '') === 'Opening Balance') return;
@@ -1370,7 +1227,6 @@ function getBalanceSheetDiagnostics(token) {
       });
     }
 
-    // 6. Cash Book summary by Type (to spot manual / legacy rows)
     const cashTypes = Object.keys(cashByType).map(function (t) {
       return { type: t, count: cashByType[t].count, net: cashByType[t].net };
     }).sort(function (a, b) { return Math.abs(b.net) - Math.abs(a.net); });

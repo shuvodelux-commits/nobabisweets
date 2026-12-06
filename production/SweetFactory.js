@@ -3,31 +3,28 @@
  * ---------------------------------------------------------------------
  * Nobabi Sweets (নবাবী সুইটস) — Integrated Factory & Damage Accounting
  *
- * Reuses existing ERP primitives (Database.js, Auth.js, Utils.js,
- * CashBook.js, BankBook.js, Suppliers.js, StockLots.js, DeleteEngine.js,
- * and EXPENSES) so POS sales, Supplier ledgers, Cash/Bank books, Profit
- * & Loss, and Double-Entry Balance Sheet stay 100% reconciled.
- *
- * Core KISS Flows:
- *  1. Separate Milk Buying:
- *     - Sweets Milk (মিষ্টির দুধ) vs Doi Milk (দইয়ের দুধ)
- *     - Mon × 40 = Kg (or direct Kg), paid via Cash / Bank / MFS / Supplier Due
- *  2. Sweets Factory:
- *     - Milk -> Chhana (ছানা) -> Finished Misti / Sandesh (মিষ্টি / সন্দেশ)
- *     - Tracks Factory Stock Kg vs Dispatched Shop Stock Kg
- *  3. Doi Factory:
- *     - Evening/Night Karigor entry across 6 pot types:
- *       2 kg Doi, 1 kg Doi, Sara Doi, Bati Doi, Tok Doi, Shahi Doi
- *     - Supports 1-click "Doi Not Set / Full Milk Damage" (e.g. 80 kg milk ruined)
- *  4. Factory -> Shop Dispatch:
- *     - Mints real Shop FIFO lots via createInboundLot_() so posv2.html sells
- *       dispatched items immediately (and settles any negative oversold stock)
- *  5. 4-Way Damage Engine:
- *     - Factory Doi Damage (e.g. 80 kg milk not set, or broken/spoiled pots)
- *     - Factory Sweets Damage (curdled milk, spoiled chhana, or ruined misti)
- *     - Shop Sweets Damage (unsold/expired sweets in shop -> consumes Shop FIFO lots)
- *     - Shop Doi Damage (unsold/soured doi in shop -> consumes Shop FIFO lots)
- *  6. Full Edit, Update & Delete Freedom with complete ledger/stock reversal.
+ * Double-Entry Asset & Expense Flow (keeps Balance Sheet at 0.00 variance):
+ *  1. Milk Purchase (Sweets or Doi, Mon × 40 = Kg):
+ *     - Debits Factory Inventory (Asset) — NOT Expense yet!
+ *     - Credits Cash / Bank / Supplier Payable.
+ *  2. Sweets / Doi Production Batch:
+ *     - Transfers Milk Cost from Factory Raw Milk -> Factory Finished Stock.
+ *     - Factory Inventory total stays unchanged until dispatched or damaged.
+ *  3. Factory -> Shop Dispatch:
+ *     - Reduces Factory Finished Stock value and mints a real Shop FIFO lot
+ *       via createInboundLot_() at the exact batch cost (settles any oversold
+ *       negative shop stock automatically). Total Assets stay unchanged.
+ *  4. 4-Way Damage Engine:
+ *     - Factory Raw Milk Failed (e.g. 80 kg Doi milk bought, Doi not set):
+ *       Reduces Factory Raw Milk value & books 'Factory Damage - Doi' /
+ *       'Factory Damage - Sweets' in EXPENSES.
+ *     - Factory Finished Damage (Misti kg or Doi pots ruined before dispatch):
+ *       Reduces Factory Finished Stock value & books 'Factory Damage - Sweets'
+ *       / 'Factory Damage - Doi' in EXPENSES.
+ *     - Shop Unsold Damage (Sweets kg or Doi pots unsold/expired in shop):
+ *       Consumes exact Shop FIFO lots via planStockConsumption_/applyStockConsumption_
+ *       & books 'Shop Damage - Sweets' / 'Shop Damage - Doi' in EXPENSES.
+ *  5. Full Edit, Update & Delete Freedom with exact reversals across every sheet.
  * ---------------------------------------------------------------------
  */
 
@@ -49,8 +46,6 @@ const NOBABI_DEFAULT_SWEETS = Object.freeze([
 ]);
 
 const NOBABI_EXPENSE_CATS = Object.freeze({
-  MILK_SWEETS: 'Milk Purchase - Sweets',
-  MILK_DOI: 'Milk Purchase - Doi',
   DMG_FACTORY_SWEETS: 'Factory Damage - Sweets',
   DMG_FACTORY_DOI: 'Factory Damage - Doi',
   DMG_SHOP_SWEETS: 'Shop Damage - Sweets',
@@ -109,8 +104,8 @@ function sfEnsureCategory_(catName) {
 }
 
 /**
- * Ensures the 6 Doi pot products + core Sweets products + Damage/Milk expense
- * categories exist in standard ERP tables so POS and Reports work out of the box.
+ * Seeds the 6 Doi pot products + core Sweets products + Damage expense categories.
+ * Safe to re-run: skips any product that already exists by name.
  */
 function seedSweetFactoryMasterData_() {
   sfEnsureCategory_('Sweets');
@@ -119,7 +114,7 @@ function seedSweetFactoryMasterData_() {
   sfEnsureUnit_('pcs');
 
   Object.keys(NOBABI_EXPENSE_CATS).forEach(function (k) {
-    sfEnsureExpenseCategory_(NOBABI_EXPENSE_CATS[k], 'Nobabi Sweets Factory & Shop Accounting');
+    sfEnsureExpenseCategory_(NOBABI_EXPENSE_CATS[k], 'Nobabi Sweets Factory & Shop Damage Accounting');
   });
 
   const existingProducts = getAllRows_('PRODUCTS');
@@ -128,6 +123,7 @@ function seedSweetFactoryMasterData_() {
     if (!isDeleted_(p)) byName[String(p['Product Name'] || '').trim().toLowerCase()] = p;
   });
 
+  let created = 0;
   const now = new Date();
   NOBABI_DOI_POT_TYPES.forEach(function (item) {
     if (byName[item.name.toLowerCase()]) return;
@@ -147,6 +143,7 @@ function seedSweetFactoryMasterData_() {
       'Updated At': now,
       'Product Type': 'Standard'
     });
+    created++;
   });
 
   NOBABI_DEFAULT_SWEETS.forEach(function (item) {
@@ -167,7 +164,25 @@ function seedSweetFactoryMasterData_() {
       'Updated At': now,
       'Product Type': 'Standard'
     });
+    created++;
   });
+  return { created: created };
+}
+
+/** Client-callable RPC for seeding default Sweets + 6 Doi products from the UI. */
+function seedSweetFactoryProducts(token) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
+  try {
+    requirePermission_(token, 'sweetFactory', 'add');
+    const res = seedSweetFactoryMasterData_();
+    return ok_(res);
+  } catch (err) {
+    logError_('seedSweetFactoryProducts', err);
+    return fail_(err.message);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function seedSweetFactoryProductsMenu_() {
@@ -175,10 +190,10 @@ function seedSweetFactoryProductsMenu_() {
   const lock = LockService.getScriptLock();
   lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
   try {
-    seedSweetFactoryMasterData_();
+    const res = seedSweetFactoryMasterData_();
     SpreadsheetApp.flush();
-    ui.alert('Nobabi Sweets Ready', 'Default Sweets, 6 Doi pot types, and Factory/Shop Damage categories are ready.', ui.ButtonSet.OK);
-    return ok_('Seeded');
+    ui.alert('Nobabi Sweets Ready', 'Added ' + res.created + ' default Sweets & 6 Doi products (existing items kept).', ui.ButtonSet.OK);
+    return ok_(res);
   } catch (err) {
     logError_('seedSweetFactoryProductsMenu_', err);
     return fail_(err.message);
@@ -231,7 +246,7 @@ function sfResolveOrCreateProduct_(productId, itemName, side, unit, unitCost) {
   return findFirstRow_('PRODUCTS', 'Product ID', newId);
 }
 
-/** Posts an internal expense row linked to a Factory Milk Purchase or Damage record so P&L and Balance Sheet stay exact. */
+/** Posts an internal damage write-off expense row so P&L and Balance Sheet stay exact. */
 function sfPostLinkedExpense_(opts) {
   const amount = roundMoney_(Number(opts.amount) || 0);
   if (amount <= 0) return '';
@@ -246,7 +261,7 @@ function sfPostLinkedExpense_(opts) {
     'Ledger ID': opts.supplierId || '',
     'Ledger Name': opts.supplierName || 'Nobabi Factory',
     'Amount': amount,
-    'Payment Method': opts.paymentMethod || 'Internal',
+    'Payment Method': opts.paymentMethod || 'Write-Off',
     'Description': opts.description || opts.categoryName,
     'Reference No': opts.referenceId || '',
     'Notes': opts.notes || '',
@@ -282,6 +297,105 @@ function sfFormatCostLots_(entries) {
   return (entries || []).filter(function (e) { return (Number(e.qty) || 0) > 0; }).map(function (e) {
     return (e.lotId || '') + ':' + Number(e.qty) + ':' + Number(e.unitCost || 0);
   }).join('|');
+}
+
+// =====================================================================
+// 0. EXACT FACTORY INVENTORY VALUATION (Balance Sheet Asset)
+// =====================================================================
+
+function sfGetMilkPurchaseRemainingValue_(milkPurchaseId, preloaded) {
+  const id = String(milkPurchaseId || '');
+  if (!id) return 0;
+  const milks = (preloaded && preloaded.milks) || activeRows_('FACTORY_MILK_PURCHASES');
+  const m = milks.filter(function (r) { return String(r['Milk Purchase ID']) === id; })[0];
+  if (!m) return 0;
+  const sweetBatches = (preloaded && preloaded.sweetBatches) || activeRows_('FACTORY_SWEET_BATCHES');
+  const doiBatches = (preloaded && preloaded.doiBatches) || activeRows_('FACTORY_DOI_BATCHES');
+  const damages = (preloaded && preloaded.damages) || activeRows_('DAMAGE_LOGS');
+
+  let usedCost = 0;
+  sweetBatches.forEach(function (b) {
+    if (String(b['Milk Purchase ID'] || '') === id) usedCost = roundMoney_(usedCost + (Number(b['Milk Cost']) || 0));
+  });
+  doiBatches.forEach(function (b) {
+    if (String(b['Milk Purchase ID'] || '') === id) usedCost = roundMoney_(usedCost + (Number(b['Milk Cost']) || 0));
+  });
+  let dmgCost = 0;
+  damages.forEach(function (d) {
+    if (String(d['Ref ID'] || '') === id && String(d['Damage Stage'] || '') === 'Raw_Milk_Failed') {
+      dmgCost = roundMoney_(dmgCost + (Number(d['Loss Amount']) || 0));
+    }
+  });
+  return roundMoney_((Number(m['Total Amount']) || 0) - usedCost - dmgCost);
+}
+
+function sfGetBatchRemainingValue_(sheetKey, batchId, preloaded) {
+  const id = String(batchId || '');
+  if (!id) return 0;
+  const rows = (preloaded && preloaded[sheetKey]) || activeRows_(sheetKey);
+  const b = rows.filter(function (r) { return String(r['Batch ID']) === id; })[0];
+  if (!b) return 0;
+  const dispatches = (preloaded && preloaded.dispatches) || activeRows_('FACTORY_DISPATCHES');
+  const damages = (preloaded && preloaded.damages) || activeRows_('DAMAGE_LOGS');
+
+  let dispCost = 0;
+  dispatches.forEach(function (d) {
+    if (String(d['Batch ID'] || '') === id) dispCost = roundMoney_(dispCost + (Number(d['Total Cost']) || 0));
+  });
+  let dmgCost = 0;
+  damages.forEach(function (d) {
+    if (String(d['Ref ID'] || '') === id && String(d['Damage Stage'] || '') === 'Factory_Finished') {
+      dmgCost = roundMoney_(dmgCost + (Number(d['Loss Amount']) || 0));
+    }
+  });
+  return roundMoney_((Number(b['Milk Cost']) || 0) - dispCost - dmgCost);
+}
+
+/**
+ * Live Factory Asset Valuation = Unconsumed Raw Milk + Undispatched Sweets + Undispatched Doi.
+ * Read by Reports.js -> getBalanceSheetReport() so Assets === Liabilities + Equity holds to 0.00.
+ */
+function getFactoryInventoryBreakdown_() {
+  const milks = activeRows_('FACTORY_MILK_PURCHASES');
+  const sweetBatches = activeRows_('FACTORY_SWEET_BATCHES');
+  const doiBatches = activeRows_('FACTORY_DOI_BATCHES');
+  const dispatches = activeRows_('FACTORY_DISPATCHES');
+  const damages = activeRows_('DAMAGE_LOGS');
+  const preloaded = {
+    milks: milks,
+    sweetBatches: sweetBatches,
+    doiBatches: doiBatches,
+    FACTORY_SWEET_BATCHES: sweetBatches,
+    FACTORY_DOI_BATCHES: doiBatches,
+    dispatches: dispatches,
+    damages: damages
+  };
+
+  let rawMilkValue = 0;
+  milks.forEach(function (m) {
+    rawMilkValue = roundMoney_(rawMilkValue + sfGetMilkPurchaseRemainingValue_(m['Milk Purchase ID'], preloaded));
+  });
+
+  let sweetFactoryValue = 0;
+  sweetBatches.forEach(function (b) {
+    sweetFactoryValue = roundMoney_(sweetFactoryValue + sfGetBatchRemainingValue_('FACTORY_SWEET_BATCHES', b['Batch ID'], preloaded));
+  });
+
+  let doiFactoryValue = 0;
+  doiBatches.forEach(function (b) {
+    doiFactoryValue = roundMoney_(doiFactoryValue + sfGetBatchRemainingValue_('FACTORY_DOI_BATCHES', b['Batch ID'], preloaded));
+  });
+
+  return {
+    rawMilkValue: rawMilkValue,
+    sweetFactoryValue: sweetFactoryValue,
+    doiFactoryValue: doiFactoryValue,
+    total: roundMoney_(rawMilkValue + sweetFactoryValue + doiFactoryValue)
+  };
+}
+
+function getFactoryInventoryValue_() {
+  return getFactoryInventoryBreakdown_().total;
 }
 
 // =====================================================================
@@ -329,8 +443,6 @@ function sfUndoMilkPurchaseFinancials_(row, user, reason, when) {
   const paid = roundMoney_(Number(row['Paid Amount']) || 0);
   const due = roundMoney_(Number(row['Due Amount']) || 0);
   const method = String(row['Payment Method'] || '');
-
-  sfVoidLinkedExpenses_(id, user, reason, when);
 
   if (paid > 0) {
     if (method === 'Cash') {
@@ -430,25 +542,6 @@ function createMilkPurchase(token, payload) {
       'Backdated Reason': txDate.reason
     });
 
-    // Book milk purchase cost in Expenses so P&L and Balance Sheet stay balanced
-    sfPostLinkedExpense_({
-      dateStr: dateStr,
-      categoryName: side === 'Doi' ? NOBABI_EXPENSE_CATS.MILK_DOI : NOBABI_EXPENSE_CATS.MILK_SWEETS,
-      supplierId: supplierId,
-      supplierName: supplierName,
-      amount: totalAmount,
-      paymentMethod: paymentMethod,
-      description: side + ' Milk (' + computedMon + ' Mon / ' + milkKg + ' kg @ ' + rate + ') — ' + id,
-      referenceId: id,
-      notes: sanitizeInput_(payload.notes),
-      actor: actorStr,
-      bankAccountId: bank.id,
-      bankAccountName: bank.name,
-      isBackdated: txDate.isBackdated,
-      backdatedDays: txDate.backdatedDays,
-      backdatedReason: txDate.reason
-    });
-
     if (paidAmount > 0) {
       if (paymentMethod === 'Cash') {
         addCashBookEntry_({
@@ -515,13 +608,24 @@ function updateMilkPurchase(token, milkPurchaseId, payload) {
     if (!found || isDeleted_(found.row)) return fail_('Milk purchase not found.');
 
     const old = found.row;
+    const usedOrDamagedKg = (Number(old['Used Kg']) || 0) + (Number(old['Damaged Kg']) || 0);
     const side = payload.side ? sfNormalizeSide_(payload.side) : old['Side'];
+    if (usedOrDamagedKg > 0 && side !== old['Side']) {
+      return fail_('Cannot switch Sweets/Doi side after milk has already been used in production or damaged.');
+    }
     const dateStr = payload.date ? safeDateOnly_(payload.date) : safeDateOnly_(old['Date']);
     const monQty = Number(payload.monQty) || 0;
     const milkKg = (Number(payload.milkKg) || 0) > 0 ? roundMoney_(Number(payload.milkKg)) : roundMoney_(monQty * 40);
     if (milkKg <= 0) return fail_('Enter valid Milk quantity.');
+    if (milkKg + 0.0001 < usedOrDamagedKg) {
+      return fail_('Milk Kg cannot be less than already used/damaged (' + usedOrDamagedKg + ' kg).');
+    }
+
     const rate = Number(payload.ratePerKg);
     if (!isValidNonNegativeNumber_(payload.ratePerKg) || rate <= 0) return fail_('Enter a valid rate per kg.');
+    if (usedOrDamagedKg > 0 && Math.abs(rate - (Number(old['Rate Per Kg']) || 0)) > 0.001) {
+      return fail_('Rate per kg cannot be changed after milk has been converted into batches or marked damaged.');
+    }
 
     const totalAmount = roundMoney_(milkKg * rate);
     let paidAmount = isValidNonNegativeNumber_(payload.paidAmount) ? roundMoney_(Number(payload.paidAmount)) : 0;
@@ -546,7 +650,6 @@ function updateMilkPurchase(token, milkPurchaseId, payload) {
     const actorStr = actorName_(actor);
     const computedMon = monQty > 0 ? roundMoney_(monQty) : roundMoney_(milkKg / 40);
 
-    // Reverse previous financial entries, update row, re-post clean entries
     sfUndoMilkPurchaseFinancials_(old, actor, 'Milk purchase edited', now);
 
     updateRowFields_('FACTORY_MILK_PURCHASES', found.rowIndex, {
@@ -565,21 +668,6 @@ function updateMilkPurchase(token, milkPurchaseId, payload) {
       'Bank Account ID': bank.id,
       'Bank Account Name': bank.name,
       'Notes': payload.notes !== undefined ? sanitizeInput_(payload.notes) : old['Notes']
-    });
-
-    sfPostLinkedExpense_({
-      dateStr: dateStr,
-      categoryName: side === 'Doi' ? NOBABI_EXPENSE_CATS.MILK_DOI : NOBABI_EXPENSE_CATS.MILK_SWEETS,
-      supplierId: supplierId,
-      supplierName: supplierName,
-      amount: totalAmount,
-      paymentMethod: paymentMethod,
-      description: side + ' Milk (' + computedMon + ' Mon / ' + milkKg + ' kg @ ' + rate + ') — ' + id,
-      referenceId: id,
-      notes: sanitizeInput_(payload.notes),
-      actor: actorStr,
-      bankAccountId: bank.id,
-      bankAccountName: bank.name
     });
 
     if (paidAmount > 0) {
@@ -656,7 +744,7 @@ function deleteMilkPurchase(token, milkPurchaseId, reason) {
       return fail_('Delete the linked production batch(es) first before deleting this milk purchase.');
     }
 
-    // Reverse any linked raw-milk damage logs
+    // Reverse any linked raw-milk damage logs & their write-off expenses
     activeRows_('DAMAGE_LOGS').forEach(function (d) {
       if (String(d['Ref ID'] || '') === id && String(d['Damage Stage'] || '') === 'Raw_Milk_Failed') {
         sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
@@ -690,22 +778,32 @@ function createSweetBatch(token, payload) {
 
     const milkPurchaseId = sanitizeInput_(payload.milkPurchaseId);
     let milkUsedKg = Number(payload.milkUsedKg) || 0;
-    let milkCost = Number(payload.milkCost) || 0;
+    let milkCost = 0;
+
     if (milkPurchaseId) {
       const mFound = findRow_('FACTORY_MILK_PURCHASES', 'Milk Purchase ID', milkPurchaseId);
       if (!mFound || isDeleted_(mFound.row)) return fail_('Linked Sweets Milk purchase not found.');
       if (mFound.row['Side'] !== 'Sweets') return fail_('Selected milk belongs to Doi side, not Sweets side.');
-      if (milkUsedKg <= 0) milkUsedKg = Number(mFound.row['Remaining Kg']) || 0;
-      const rate = Number(mFound.row['Rate Per Kg']) || 0;
-      if (milkCost <= 0) milkCost = roundMoney_(milkUsedKg * rate);
+      const remKg = Number(mFound.row['Remaining Kg']) || 0;
+      if (milkUsedKg <= 0) milkUsedKg = remKg;
+      if (milkUsedKg > remKg + 0.0001) {
+        return fail_('Milk Used (' + milkUsedKg + ' kg) exceeds Remaining Milk (' + remKg + ' kg) on ' + milkPurchaseId + '.');
+      }
+      const remVal = sfGetMilkPurchaseRemainingValue_(milkPurchaseId);
+      if (Math.abs(milkUsedKg - remKg) < 0.0001) {
+        milkCost = remVal;
+      } else {
+        const rate = Number(mFound.row['Rate Per Kg']) || 0;
+        milkCost = Math.min(remVal, roundMoney_(milkUsedKg * rate));
+      }
     }
 
     const chhanaKg = roundMoney_(Number(payload.chhanaKg) || 0);
     const madeKg = roundMoney_(Number(payload.madeKg) || 0);
     if (madeKg <= 0 && chhanaKg <= 0) return fail_('Enter Chhana Kg or Finished Misti Kg made.');
 
-    const product = sfResolveOrCreateProduct_(payload.productId, payload.sweetName, 'Sweets', 'kg', madeKg > 0 ? (milkCost / madeKg) : 0);
     const unitCost = madeKg > 0 ? roundMoney_(milkCost / madeKg) : 0;
+    const product = sfResolveOrCreateProduct_(payload.productId, payload.sweetName, 'Sweets', 'kg', unitCost);
     const id = generateId_('FACTORY_SWEET_BATCHES');
 
     appendRow_('FACTORY_SWEET_BATCHES', {
@@ -729,7 +827,14 @@ function createSweetBatch(token, payload) {
     });
 
     if (milkPurchaseId) sfRecalcMilkPurchaseUsage_(milkPurchaseId);
-    return ok_({ batchId: id, productId: product['Product ID'], sweetName: product['Product Name'], factoryStockKg: madeKg, unitCost: unitCost });
+    return ok_({
+      batchId: id,
+      productId: product['Product ID'],
+      sweetName: product['Product Name'],
+      factoryStockKg: madeKg,
+      milkCost: roundMoney_(milkCost),
+      unitCost: unitCost
+    });
   } catch (err) {
     logError_('createSweetBatch', err);
     return fail_(err.message);
@@ -748,34 +853,42 @@ function updateSweetBatch(token, batchId, payload) {
     if (!found || isDeleted_(found.row)) return fail_('Sweet batch not found.');
 
     const old = found.row;
+    const dmgKg = Number(old['Factory Damage Kg']) || 0;
+    const dispKg = Number(old['Dispatched Kg']) || 0;
     const oldMilkId = String(old['Milk Purchase ID'] || '');
     const milkPurchaseId = payload.milkPurchaseId !== undefined ? sanitizeInput_(payload.milkPurchaseId) : oldMilkId;
     const milkUsedKg = payload.milkUsedKg !== undefined ? roundMoney_(Number(payload.milkUsedKg) || 0) : (Number(old['Milk Used Kg']) || 0);
-    let milkCost = payload.milkCost !== undefined ? roundMoney_(Number(payload.milkCost) || 0) : (Number(old['Milk Cost']) || 0);
-    if (milkPurchaseId && payload.milkCost === undefined) {
+
+    let milkCost = Number(old['Milk Cost']) || 0;
+    if (milkPurchaseId) {
       const mFound = findRow_('FACTORY_MILK_PURCHASES', 'Milk Purchase ID', milkPurchaseId);
-      if (mFound && !isDeleted_(mFound.row)) {
-        milkCost = roundMoney_(milkUsedKg * (Number(mFound.row['Rate Per Kg']) || 0));
+      if (!mFound || isDeleted_(mFound.row)) return fail_('Linked Sweets Milk purchase not found.');
+      const rate = Number(mFound.row['Rate Per Kg']) || 0;
+      if (milkPurchaseId !== oldMilkId || Math.abs(milkUsedKg - (Number(old['Milk Used Kg']) || 0)) > 0.0001) {
+        if (dispKg > 0 || dmgKg > 0) {
+          return fail_('Delete linked dispatches/damages first before changing milk allocation on this batch.');
+        }
+        milkCost = roundMoney_(milkUsedKg * rate);
       }
+    } else {
+      milkCost = 0;
     }
 
     const chhanaKg = payload.chhanaKg !== undefined ? roundMoney_(Number(payload.chhanaKg) || 0) : (Number(old['Chhana Kg']) || 0);
     const madeKg = payload.madeKg !== undefined ? roundMoney_(Number(payload.madeKg) || 0) : (Number(old['Made Kg']) || 0);
-    const dmgKg = Number(old['Factory Damage Kg']) || 0;
-    const dispKg = Number(old['Dispatched Kg']) || 0;
     const factoryStockKg = roundMoney_(madeKg - dmgKg - dispKg);
     if (factoryStockKg < -0.0001) {
       return fail_('Made Kg cannot be less than already Dispatched + Damaged Kg (' + (dispKg + dmgKg) + ' kg).');
     }
 
+    const unitCost = madeKg > 0 ? roundMoney_(milkCost / madeKg) : 0;
     const product = sfResolveOrCreateProduct_(
       payload.productId || old['Product ID'],
       payload.sweetName || old['Sweet Name'],
       'Sweets',
       'kg',
-      madeKg > 0 ? (milkCost / madeKg) : 0
+      unitCost
     );
-    const unitCost = madeKg > 0 ? roundMoney_(milkCost / madeKg) : 0;
 
     updateRowFields_('FACTORY_SWEET_BATCHES', found.rowIndex, {
       'Date': payload.date ? safeDateOnly_(payload.date) : safeDateOnly_(old['Date']),
@@ -821,7 +934,6 @@ function deleteSweetBatch(token, batchId, reason) {
       return fail_('Delete the linked Shop Dispatch record(s) first before deleting this sweet batch.');
     }
 
-    // Reverse any factory finished damage tied to this batch
     activeRows_('DAMAGE_LOGS').forEach(function (d) {
       if (String(d['Ref ID'] || '') === id && String(d['Location']) === 'Factory') {
         sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
@@ -845,13 +957,6 @@ function deleteSweetBatch(token, batchId, reason) {
 // 3. DOI FACTORY PRODUCTION (Evening/Night Karigor 6-Pot Entry)
 // =====================================================================
 
-/**
- * Supports either single-pot entry or multi-pot evening/night Karigor entry:
- * payload = {
- *   date, shift: 'Evening' | 'Night', milkPurchaseId, milkUsedKg, milkCost, karigorName, notes,
- *   items: [{ doiType, productId, potsMade }]  // OR single { doiType, productId, potsMade }
- * }
- */
 function createDoiBatch(token, payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
@@ -878,25 +983,44 @@ function createDoiBatch(token, payload) {
     const totalPots = validItems.reduce(function (s, it) { return s + it.potsMade; }, 0);
     const milkPurchaseId = sanitizeInput_(payload.milkPurchaseId);
     let totalMilkUsedKg = Number(payload.milkUsedKg) || 0;
-    let totalMilkCost = Number(payload.milkCost) || 0;
+    let totalMilkCost = 0;
 
     if (milkPurchaseId) {
       const mFound = findRow_('FACTORY_MILK_PURCHASES', 'Milk Purchase ID', milkPurchaseId);
       if (!mFound || isDeleted_(mFound.row)) return fail_('Linked Doi Milk purchase not found.');
       if (mFound.row['Side'] !== 'Doi') return fail_('Selected milk belongs to Sweets side, not Doi side.');
-      if (totalMilkUsedKg <= 0) totalMilkUsedKg = Number(mFound.row['Remaining Kg']) || 0;
-      const rate = Number(mFound.row['Rate Per Kg']) || 0;
-      if (totalMilkCost <= 0) totalMilkCost = roundMoney_(totalMilkUsedKg * rate);
+      const remKg = Number(mFound.row['Remaining Kg']) || 0;
+      if (totalMilkUsedKg <= 0) totalMilkUsedKg = remKg;
+      if (totalMilkUsedKg > remKg + 0.0001) {
+        return fail_('Milk Used (' + totalMilkUsedKg + ' kg) exceeds Remaining Milk (' + remKg + ' kg) on ' + milkPurchaseId + '.');
+      }
+      const remVal = sfGetMilkPurchaseRemainingValue_(milkPurchaseId);
+      if (Math.abs(totalMilkUsedKg - remKg) < 0.0001) {
+        totalMilkCost = remVal;
+      } else {
+        const rate = Number(mFound.row['Rate Per Kg']) || 0;
+        totalMilkCost = Math.min(remVal, roundMoney_(totalMilkUsedKg * rate));
+      }
     }
 
     const createdIds = [];
     const now = new Date();
     const actorStr = actorName_(actor);
+    let allocatedKg = 0;
+    let allocatedCost = 0;
 
-    validItems.forEach(function (it) {
+    validItems.forEach(function (it, idx) {
+      const isLast = idx === validItems.length - 1;
       const shareRatio = totalPots > 0 ? (it.potsMade / totalPots) : 0;
-      const lineMilkKg = roundMoney_(totalMilkUsedKg * shareRatio);
-      const lineMilkCost = roundMoney_(totalMilkCost * shareRatio);
+      const lineMilkKg = isLast
+        ? roundMoney_(totalMilkUsedKg - allocatedKg)
+        : roundMoney_(totalMilkUsedKg * shareRatio);
+      const lineMilkCost = isLast
+        ? roundMoney_(totalMilkCost - allocatedCost)
+        : roundMoney_(totalMilkCost * shareRatio);
+      allocatedKg = roundMoney_(allocatedKg + lineMilkKg);
+      allocatedCost = roundMoney_(allocatedCost + lineMilkCost);
+
       const unitCost = it.potsMade > 0 ? roundMoney_(lineMilkCost / it.potsMade) : 0;
       const product = sfResolveOrCreateProduct_(it.productId, it.doiType, 'Doi', 'pcs', unitCost);
       const id = generateId_('FACTORY_DOI_BATCHES');
@@ -924,7 +1048,7 @@ function createDoiBatch(token, payload) {
     });
 
     if (milkPurchaseId) sfRecalcMilkPurchaseUsage_(milkPurchaseId);
-    return ok_({ batchIds: createdIds, totalPots: totalPots });
+    return ok_({ batchIds: createdIds, totalPots: totalPots, totalMilkCost: totalMilkCost });
   } catch (err) {
     logError_('createDoiBatch', err);
     return fail_(err.message);
@@ -943,33 +1067,41 @@ function updateDoiBatch(token, batchId, payload) {
     if (!found || isDeleted_(found.row)) return fail_('Doi batch not found.');
 
     const old = found.row;
+    const dmgPcs = Number(old['Factory Damage Pcs']) || 0;
+    const dispPcs = Number(old['Dispatched Pcs']) || 0;
     const oldMilkId = String(old['Milk Purchase ID'] || '');
     const milkPurchaseId = payload.milkPurchaseId !== undefined ? sanitizeInput_(payload.milkPurchaseId) : oldMilkId;
     const milkUsedKg = payload.milkUsedKg !== undefined ? roundMoney_(Number(payload.milkUsedKg) || 0) : (Number(old['Milk Used Kg']) || 0);
-    let milkCost = payload.milkCost !== undefined ? roundMoney_(Number(payload.milkCost) || 0) : (Number(old['Milk Cost']) || 0);
-    if (milkPurchaseId && payload.milkCost === undefined) {
+
+    let milkCost = Number(old['Milk Cost']) || 0;
+    if (milkPurchaseId) {
       const mFound = findRow_('FACTORY_MILK_PURCHASES', 'Milk Purchase ID', milkPurchaseId);
-      if (mFound && !isDeleted_(mFound.row)) {
-        milkCost = roundMoney_(milkUsedKg * (Number(mFound.row['Rate Per Kg']) || 0));
+      if (!mFound || isDeleted_(mFound.row)) return fail_('Linked Doi Milk purchase not found.');
+      const rate = Number(mFound.row['Rate Per Kg']) || 0;
+      if (milkPurchaseId !== oldMilkId || Math.abs(milkUsedKg - (Number(old['Milk Used Kg']) || 0)) > 0.0001) {
+        if (dispPcs > 0 || dmgPcs > 0) {
+          return fail_('Delete linked dispatches/damages first before changing milk allocation on this batch.');
+        }
+        milkCost = roundMoney_(milkUsedKg * rate);
       }
+    } else {
+      milkCost = 0;
     }
 
     const potsMade = payload.potsMade !== undefined ? roundMoney_(Number(payload.potsMade) || 0) : (Number(old['Pots Made']) || 0);
-    const dmgPcs = Number(old['Factory Damage Pcs']) || 0;
-    const dispPcs = Number(old['Dispatched Pcs']) || 0;
     const factoryStockPcs = roundMoney_(potsMade - dmgPcs - dispPcs);
     if (factoryStockPcs < -0.0001) {
       return fail_('Pots Made cannot be less than already Dispatched + Damaged (' + (dispPcs + dmgPcs) + ' pcs).');
     }
 
+    const unitCost = potsMade > 0 ? roundMoney_(milkCost / potsMade) : 0;
     const product = sfResolveOrCreateProduct_(
       payload.productId || old['Product ID'],
       payload.doiType || old['Doi Type'],
       'Doi',
       'pcs',
-      potsMade > 0 ? (milkCost / potsMade) : 0
+      unitCost
     );
-    const unitCost = potsMade > 0 ? roundMoney_(milkCost / potsMade) : 0;
 
     updateRowFields_('FACTORY_DOI_BATCHES', found.rowIndex, {
       'Date': payload.date ? safeDateOnly_(payload.date) : safeDateOnly_(old['Date']),
@@ -1061,44 +1193,62 @@ function dispatchFactoryToShop(token, payload) {
       return fail_('Selected factory batch not found.');
     }
 
-    let unitCost = Number(payload.unitCost) || 0;
     let itemName = sanitizeInput_(payload.itemName);
     let productId = sanitizeInput_(payload.productId);
+    let totalCost = 0;
+    let lotUnitCost = 0;
 
     if (batchFound) {
       const b = batchFound.row;
       const avail = Number(b[stockCol]) || 0;
-      if (!payload.allowNegativeFactory && qty > avail + 0.0001) {
+      if (qty > avail + 0.0001) {
         return fail_('Only ' + avail + ' ' + unit + ' available in Factory Stock for batch ' + batchId + '.');
       }
-      if (unitCost <= 0) unitCost = Number(b['Unit Cost']) || 0;
       if (!itemName) itemName = b[nameCol];
       if (!productId) productId = b['Product ID'];
+
+      const remBatchVal = sfGetBatchRemainingValue_(sheetKey, batchId);
+      if (Math.abs(qty - avail) < 0.0001) {
+        totalCost = remBatchVal;
+        lotUnitCost = qty > 0 ? (totalCost / qty) : 0;
+      } else {
+        const batchUnit = avail > 0 ? (remBatchVal / avail) : (Number(b['Unit Cost']) || 0);
+        totalCost = roundMoney_(qty * batchUnit);
+        lotUnitCost = qty > 0 ? (totalCost / qty) : 0;
+      }
+    } else {
+      const manualUnit = Number(payload.unitCost) || 0;
+      lotUnitCost = manualUnit > 0 ? manualUnit : 0;
+      totalCost = roundMoney_(qty * lotUnitCost);
     }
 
-    const product = sfResolveOrCreateProduct_(productId, itemName, side, unit, unitCost);
-    const effectiveCost = unitCost > 0 ? roundMoney_(unitCost) : (Number(product['Purchase Price']) || 0.01);
-    const sellPrice = Number(product['Selling Price']) || effectiveCost;
-    const totalCost = roundMoney_(qty * effectiveCost);
+    const product = sfResolveOrCreateProduct_(productId, itemName, side, unit, lotUnitCost);
+    if (!batchFound && lotUnitCost <= 0) {
+      lotUnitCost = Number(product['Purchase Price']) || 0.01;
+      totalCost = roundMoney_(qty * lotUnitCost);
+    }
+    const sellPrice = Number(product['Selling Price']) || roundMoney_(lotUnitCost);
     const dispatchId = generateId_('FACTORY_DISPATCHES');
     const now = new Date();
+    // Batch-linked dispatches transfer value from Factory Inventory -> Shop Inventory (DSP-*).
+    // Ad-hoc dispatches without a batch tag ADJUSTMENT-DSP-* so Balance Sheet stockAdjustments stays balanced.
+    const lotSourceId = batchFound ? dispatchId : ('ADJUSTMENT-' + dispatchId);
 
-    // Mint real Shop FIFO lot via createInboundLot_ (settles any oversold debt first)
     const lotRes = createInboundLot_(
       product['Product ID'],
       product['Product Name'],
-      dispatchId,
+      lotSourceId,
       dateStr,
-      effectiveCost,
+      lotUnitCost,
       qty,
       '',
       'Nobabi Factory',
       sellPrice
     );
     const newShopStock = adjustProductStock_(product['Product ID'], qty, product['Product Name'], true);
-    if (effectiveCost > 0) {
+    if (lotUnitCost > 0) {
       updateRowFields_('PRODUCTS', findRowIndex_('PRODUCTS', 'Product ID', product['Product ID']), {
-        'Purchase Price': effectiveCost,
+        'Purchase Price': roundMoney_(lotUnitCost),
         'Updated At': now
       });
     }
@@ -1134,7 +1284,7 @@ function dispatchFactoryToShop(token, payload) {
       'Item Name': product['Product Name'],
       'Quantity': qty,
       'Unit': unit,
-      'Unit Cost': effectiveCost,
+      'Unit Cost': roundMoney_(lotUnitCost),
       'Total Cost': totalCost,
       'Stock Lot ID': lotRes.id,
       'Notes': sanitizeInput_(payload.notes),
@@ -1142,7 +1292,12 @@ function dispatchFactoryToShop(token, payload) {
       'Created At': now
     });
 
-    return ok_({ dispatchId: dispatchId, stockLotId: lotRes.id, newShopStock: newShopStock });
+    return ok_({
+      dispatchId: dispatchId,
+      stockLotId: lotRes.id,
+      newShopStock: newShopStock,
+      totalCost: totalCost
+    });
   } catch (err) {
     logError_('dispatchFactoryToShop', err);
     return fail_(err.message);
@@ -1166,7 +1321,6 @@ function deleteFactoryDispatch(token, dispatchId, reason) {
     const qty = Number(row['Quantity']) || 0;
     const lotId = String(row['Stock Lot ID'] || '');
 
-    // Verify Shop FIFO lot still holds the dispatched quantity
     if (lotId) {
       const lotFound = findRow_('STOCK_LOTS', 'Lot ID', lotId);
       if (lotFound) {
@@ -1222,15 +1376,6 @@ function deleteFactoryDispatch(token, dispatchId, reason) {
 // 5. 4-WAY DAMAGE ENGINE (Factory Doi/Sweets + Shop Doi/Sweets)
 // =====================================================================
 
-/**
- * Records Factory Damage:
- *  - damageStage = 'Raw_Milk_Failed': e.g. 80 kg milk bought for Doi, Doi did not set -> all damaged!
- *    Deducts from Milk Purchase Remaining Kg (sets Batch Status = 'Full_Damage' when 100% lost).
- *    Note: Milk cost was already booked as Milk Purchase Expense, so LossAmount is tracked in DAMAGE_LOGS
- *    for reporting without double-counting P&L expense!
- *  - damageStage = 'Factory_Finished': finished Misti (kg) or Doi pots (pcs) ruined in factory before dispatch.
- *    Deducts Factory Stock on the batch and logs LossAmount in DAMAGE_LOGS.
- */
 function recordFactoryDamage(token, payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
@@ -1243,6 +1388,7 @@ function recordFactoryDamage(token, payload) {
     const damageId = generateId_('DAMAGE_LOGS');
     const now = new Date();
     const actorStr = actorName_(actor);
+    const expCat = side === 'Doi' ? NOBABI_EXPENSE_CATS.DMG_FACTORY_DOI : NOBABI_EXPENSE_CATS.DMG_FACTORY_SWEETS;
 
     if (stage === 'Raw_Milk_Failed') {
       const milkPurchaseId = sanitizeInput_(payload.milkPurchaseId || payload.refId);
@@ -1256,8 +1402,12 @@ function recordFactoryDamage(token, payload) {
       if (qtyKg <= 0) return fail_('No remaining milk kg left on this purchase to mark damaged.');
       if (qtyKg > remKg + 0.0001) return fail_('Damaged kg (' + qtyKg + ') exceeds remaining milk (' + remKg + ' kg).');
 
+      const remVal = sfGetMilkPurchaseRemainingValue_(milkPurchaseId);
       const rate = Number(m['Rate Per Kg']) || 0;
-      const lossAmount = roundMoney_(qtyKg * rate);
+      const lossAmount = Math.abs(qtyKg - remKg) < 0.0001
+        ? remVal
+        : Math.min(remVal, roundMoney_(qtyKg * rate));
+      const reasonText = sanitizeInput_(payload.reason) || (side === 'Doi' ? 'Doi not set — full milk batch damaged' : 'Sweets milk/chhana spoiled in factory');
 
       appendRow_('DAMAGE_LOGS', {
         'Damage ID': damageId,
@@ -1273,10 +1423,24 @@ function recordFactoryDamage(token, payload) {
         'Unit Cost': rate,
         'Loss Amount': lossAmount,
         'Cost Lots': '',
-        'Reason': sanitizeInput_(payload.reason) || (side === 'Doi' ? 'Doi not set — milk damaged' : 'Sweets milk/chhana spoiled'),
+        'Reason': reasonText,
         'Notes': sanitizeInput_(payload.notes),
         'Created By': actorStr,
         'Created At': now
+      });
+
+      // Book exact milk write-off loss in P&L so Balance Sheet stays at 0.00
+      sfPostLinkedExpense_({
+        dateStr: dateStr,
+        categoryName: expCat,
+        supplierId: m['Supplier ID'] || '',
+        supplierName: m['Supplier Name'] || 'Nobabi Factory',
+        amount: lossAmount,
+        paymentMethod: 'Factory Write-Off',
+        description: 'Factory Damage (' + side + ' Milk): ' + qtyKg + ' kg — ' + reasonText,
+        referenceId: damageId,
+        notes: sanitizeInput_(payload.notes),
+        actor: actorStr
       });
 
       sfRecalcMilkPurchaseUsage_(milkPurchaseId);
@@ -1299,8 +1463,12 @@ function recordFactoryDamage(token, payload) {
     if (qty <= 0) return fail_('Enter damaged quantity.');
     if (qty > avail + 0.0001) return fail_('Damaged quantity exceeds Factory Stock (' + avail + ' ' + unit + ').');
 
-    const unitCost = Number(b['Unit Cost']) || 0;
-    const lossAmount = roundMoney_(qty * unitCost);
+    const remBatchVal = sfGetBatchRemainingValue_(sheetKey, batchId);
+    const lossAmount = Math.abs(qty - avail) < 0.0001
+      ? remBatchVal
+      : Math.min(remBatchVal, roundMoney_(qty * (avail > 0 ? (remBatchVal / avail) : (Number(b['Unit Cost']) || 0))));
+    const unitCost = qty > 0 ? roundMoney_(lossAmount / qty) : 0;
+    const reasonText = sanitizeInput_(payload.reason) || ('Factory finished ' + side + ' damaged');
 
     updateRowFields_(sheetKey, bFound.rowIndex, {
       [dmgCol]: roundMoney_((Number(b[dmgCol]) || 0) + qty),
@@ -1321,10 +1489,23 @@ function recordFactoryDamage(token, payload) {
       'Unit Cost': unitCost,
       'Loss Amount': lossAmount,
       'Cost Lots': '',
-      'Reason': sanitizeInput_(payload.reason) || 'Factory finished product damaged',
+      'Reason': reasonText,
       'Notes': sanitizeInput_(payload.notes),
       'Created By': actorStr,
       'Created At': now
+    });
+
+    sfPostLinkedExpense_({
+      dateStr: dateStr,
+      categoryName: expCat,
+      supplierId: '',
+      supplierName: 'Nobabi Factory',
+      amount: lossAmount,
+      paymentMethod: 'Factory Write-Off',
+      description: 'Factory Damage: ' + b[nameCol] + ' (' + qty + ' ' + unit + ') — ' + reasonText,
+      referenceId: damageId,
+      notes: sanitizeInput_(payload.notes),
+      actor: actorStr
     });
 
     return ok_({ damageId: damageId, qty: qty, lossAmount: lossAmount });
@@ -1336,12 +1517,6 @@ function recordFactoryDamage(token, payload) {
   }
 }
 
-/**
- * Records Shop Unsold Damage (Shop Sweets Damage & Shop Doi Damage):
- * Consumes exact Shop FIFO lots via planStockConsumption_/applyStockConsumption_,
- * reduces Products.Current Stock, writes STOCK_MOVEMENT, and books LossAmount into
- * EXPENSES ('Shop Damage - Sweets' or 'Shop Damage - Doi') so P&L & Balance Sheet stay balanced.
- */
 function recordShopDamage(token, payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
@@ -1361,14 +1536,14 @@ function recordShopDamage(token, payload) {
     const consumption = applyStockConsumption_(plan, dateStr);
     const newShopStock = adjustProductStock_(productId, -qty, product['Product Name'], true);
 
-    let lossAmount = 0;
+    let rawLoss = 0;
     const costSlices = [];
     const now = new Date();
     const damageId = generateId_('DAMAGE_LOGS');
+    const reasonText = sanitizeInput_(payload.reason) || ('Unsold ' + side + ' damaged in shop');
 
     consumption.forEach(function (c) {
-      const sliceCost = roundMoney_(c.qty * c.unitCost);
-      lossAmount = roundMoney_(lossAmount + sliceCost);
+      rawLoss += (Number(c.qty) || 0) * (Number(c.unitCost) || 0);
       costSlices.push({ lotId: c.lotId || '', qty: c.qty, unitCost: c.unitCost });
       appendRow_('STOCK_MOVEMENT', {
         'Movement ID': generateId_('STOCK_MOVEMENT'),
@@ -1380,11 +1555,12 @@ function recordShopDamage(token, payload) {
         'Quantity In': '',
         'Quantity Out': c.qty,
         'Balance Stock': newShopStock,
-        'Notes': sanitizeInput_(payload.reason) || 'Unsold shop damage',
+        'Notes': reasonText,
         'Lot ID': c.lotId
       });
     });
 
+    const lossAmount = roundMoney_(rawLoss);
     const avgUnitCost = qty > 0 ? roundMoney_(lossAmount / qty) : 0;
     const actorStr = actorName_(actor);
 
@@ -1402,13 +1578,12 @@ function recordShopDamage(token, payload) {
       'Unit Cost': avgUnitCost,
       'Loss Amount': lossAmount,
       'Cost Lots': sfFormatCostLots_(costSlices),
-      'Reason': sanitizeInput_(payload.reason) || ('Unsold ' + side + ' damaged in shop'),
+      'Reason': reasonText,
       'Notes': sanitizeInput_(payload.notes),
       'Created By': actorStr,
       'Created At': now
     });
 
-    // Book Shop Inventory write-off as Expense so P&L and Balance Sheet stay balanced
     sfPostLinkedExpense_({
       dateStr: dateStr,
       categoryName: side === 'Doi' ? NOBABI_EXPENSE_CATS.DMG_SHOP_DOI : NOBABI_EXPENSE_CATS.DMG_SHOP_SWEETS,
@@ -1416,15 +1591,54 @@ function recordShopDamage(token, payload) {
       supplierName: 'Nobabi Shop',
       amount: lossAmount,
       paymentMethod: 'Inventory Write-Off',
-      description: 'Shop Damage: ' + product['Product Name'] + ' (' + qty + ' ' + unit + ') — ' + damageId,
+      description: 'Shop Damage: ' + product['Product Name'] + ' (' + qty + ' ' + unit + ') — ' + reasonText,
       referenceId: damageId,
-      notes: sanitizeInput_(payload.reason),
+      notes: sanitizeInput_(payload.notes),
       actor: actorStr
     });
 
     return ok_({ damageId: damageId, qty: qty, lossAmount: lossAmount, newShopStock: newShopStock });
   } catch (err) {
     logError_('recordShopDamage', err);
+    return fail_(err.message);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateDamageLog(token, damageId, payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
+  try {
+    requirePermission_(token, 'sweetFactory', 'edit');
+    const id = sanitizeInput_(damageId);
+    const found = findRow_('DAMAGE_LOGS', 'Damage ID', id);
+    if (!found || isDeleted_(found.row)) return fail_('Damage log not found.');
+    payload = payload || {};
+
+    const nextDate = payload.date ? safeDateOnly_(payload.date) : safeDateOnly_(found.row['Date']);
+    const nextReason = payload.reason !== undefined ? sanitizeInput_(payload.reason) : found.row['Reason'];
+    const nextNotes = payload.notes !== undefined ? sanitizeInput_(payload.notes) : found.row['Notes'];
+
+    updateRowFields_('DAMAGE_LOGS', found.rowIndex, {
+      'Date': nextDate,
+      'Reason': nextReason,
+      'Notes': nextNotes
+    });
+
+    // Keep linked expense row date/notes in sync
+    getAllRows_('EXPENSES').forEach(function (e) {
+      if (!isDeleted_(e) && String(e['Reference No'] || '') === id) {
+        updateRowFields_('EXPENSES', e._rowIndex, {
+          'Date': nextDate,
+          'Notes': nextNotes || nextReason
+        });
+      }
+    });
+
+    return ok_({ damageId: id });
+  } catch (err) {
+    logError_('updateDamageLog', err);
     return fail_(err.message);
   } finally {
     lock.releaseLock();
@@ -1446,6 +1660,7 @@ function deleteDamageLog(token, damageId, reason) {
     const qty = Number(row['Quantity']) || 0;
 
     if (row['Location'] === 'Factory') {
+      sfVoidLinkedExpenses_(id, user, cleanReason, now);
       if (row['Damage Stage'] === 'Raw_Milk_Failed') {
         markRowDeleted_('DAMAGE_LOGS', found.rowIndex, user, cleanReason, now);
         if (row['Ref ID']) sfRecalcMilkPurchaseUsage_(row['Ref ID']);
@@ -1463,7 +1678,6 @@ function deleteDamageLog(token, damageId, reason) {
         markRowDeleted_('DAMAGE_LOGS', found.rowIndex, user, cleanReason, now);
       }
     } else {
-      // Restore consumed Shop FIFO lots & Products.Current Stock
       const slices = sfParseCostLots_(row['Cost Lots']);
       const restoreList = slices.length ? slices : [{ lotId: '', qty: qty, unitCost: Number(row['Unit Cost']) || 0 }];
       const newShopStock = adjustProductStock_(row['Product ID'], qty, row['Item Name'], true);
@@ -1519,26 +1733,42 @@ function getSweetFactoryBootstrap(token, filters) {
       return true;
     };
 
-    const milkPurchases = activeRows_('FACTORY_MILK_PURCHASES').filter(function (r) { return inDates(r['Date']); });
-    const sweetBatches = activeRows_('FACTORY_SWEET_BATCHES').filter(function (r) { return inDates(r['Date']); });
-    const doiBatches = activeRows_('FACTORY_DOI_BATCHES').filter(function (r) { return inDates(r['Date']); });
-    const dispatches = activeRows_('FACTORY_DISPATCHES').filter(function (r) { return inDates(r['Date']); });
-    const damageLogs = activeRows_('DAMAGE_LOGS').filter(function (r) { return inDates(r['Date']); });
+    const allMilks = activeRows_('FACTORY_MILK_PURCHASES');
+    const allSweets = activeRows_('FACTORY_SWEET_BATCHES');
+    const allDois = activeRows_('FACTORY_DOI_BATCHES');
+    const allDispatches = activeRows_('FACTORY_DISPATCHES');
+    const allDamages = activeRows_('DAMAGE_LOGS');
+
+    const milkPurchases = allMilks.filter(function (r) { return inDates(r['Date']); });
+    const sweetBatches = allSweets.filter(function (r) { return inDates(r['Date']); });
+    const doiBatches = allDois.filter(function (r) { return inDates(r['Date']); });
+    const dispatches = allDispatches.filter(function (r) { return inDates(r['Date']); });
+    const damageLogs = allDamages.filter(function (r) { return inDates(r['Date']); });
 
     const products = activeRows_('PRODUCTS').filter(function (p) {
-      return p['Status'] !== 'Inactive' && (p['Category'] === 'Sweets' || p['Category'] === 'Doi');
+      return p['Status'] !== 'Inactive';
     });
     const suppliers = activeRows_('SUPPLIERS').filter(function (s) { return s['Status'] !== 'Inactive'; });
     const bankAccounts = getActiveBankAccountsForUI_();
     const settings = getSettingsMap_();
+    const factoryInv = getFactoryInventoryBreakdown_();
 
     const summary = {
       sweetMilkKg: 0, sweetMilkAmount: 0, sweetMilkDamagedKg: 0,
       chhanaKg: 0, sweetMadeKg: 0, sweetFactoryDamageKg: 0, sweetDispatchedKg: 0, sweetFactoryStockKg: 0,
       doiMilkKg: 0, doiMilkAmount: 0, doiMilkDamagedKg: 0,
       doiPotsMade: 0, doiFactoryDamagePcs: 0, doiDispatchedPcs: 0, doiFactoryStockPcs: 0,
-      factoryDamageLoss: 0, shopDamageLoss: 0
+      factoryDamageLoss: 0, shopDamageLoss: 0,
+      factoryInventoryValue: factoryInv.total,
+      rawMilkInventoryValue: factoryInv.rawMilkValue,
+      sweetFactoryInventoryValue: factoryInv.sweetFactoryValue,
+      doiFactoryInventoryValue: factoryInv.doiFactoryValue,
+      doiByType: {}
     };
+
+    NOBABI_DOI_POT_TYPES.forEach(function (t) {
+      summary.doiByType[t.name] = { made: 0, damaged: 0, dispatched: 0, factoryStock: 0 };
+    });
 
     milkPurchases.forEach(function (m) {
       if (m['Side'] === 'Doi') {
@@ -1561,10 +1791,20 @@ function getSweetFactoryBootstrap(token, filters) {
     });
 
     doiBatches.forEach(function (b) {
-      summary.doiPotsMade = roundMoney_(summary.doiPotsMade + (Number(b['Pots Made']) || 0));
-      summary.doiFactoryDamagePcs = roundMoney_(summary.doiFactoryDamagePcs + (Number(b['Factory Damage Pcs']) || 0));
-      summary.doiDispatchedPcs = roundMoney_(summary.doiDispatchedPcs + (Number(b['Dispatched Pcs']) || 0));
-      summary.doiFactoryStockPcs = roundMoney_(summary.doiFactoryStockPcs + (Number(b['Factory Stock Pcs']) || 0));
+      const made = Number(b['Pots Made']) || 0;
+      const dmg = Number(b['Factory Damage Pcs']) || 0;
+      const disp = Number(b['Dispatched Pcs']) || 0;
+      const stock = Number(b['Factory Stock Pcs']) || 0;
+      summary.doiPotsMade = roundMoney_(summary.doiPotsMade + made);
+      summary.doiFactoryDamagePcs = roundMoney_(summary.doiFactoryDamagePcs + dmg);
+      summary.doiDispatchedPcs = roundMoney_(summary.doiDispatchedPcs + disp);
+      summary.doiFactoryStockPcs = roundMoney_(summary.doiFactoryStockPcs + stock);
+      const dt = String(b['Doi Type'] || 'Other Doi');
+      if (!summary.doiByType[dt]) summary.doiByType[dt] = { made: 0, damaged: 0, dispatched: 0, factoryStock: 0 };
+      summary.doiByType[dt].made = roundMoney_(summary.doiByType[dt].made + made);
+      summary.doiByType[dt].damaged = roundMoney_(summary.doiByType[dt].damaged + dmg);
+      summary.doiByType[dt].dispatched = roundMoney_(summary.doiByType[dt].dispatched + disp);
+      summary.doiByType[dt].factoryStock = roundMoney_(summary.doiByType[dt].factoryStock + stock);
     });
 
     damageLogs.forEach(function (d) {
@@ -1572,6 +1812,11 @@ function getSweetFactoryBootstrap(token, filters) {
       if (d['Location'] === 'Factory') summary.factoryDamageLoss = roundMoney_(summary.factoryDamageLoss + loss);
       else summary.shopDamageLoss = roundMoney_(summary.shopDamageLoss + loss);
     });
+
+    // Live active options for forms (regardless of date filter so prior-day factory stock can always be dispatched/damaged)
+    const openMilkPurchases = allMilks.filter(function (m) { return (Number(m['Remaining Kg']) || 0) > 0.0001; }).reverse();
+    const openSweetBatches = allSweets.filter(function (b) { return (Number(b['Factory Stock Kg']) || 0) > 0.0001; }).reverse();
+    const openDoiBatches = allDois.filter(function (b) { return (Number(b['Factory Stock Pcs']) || 0) > 0.0001; }).reverse();
 
     return ok_({
       currencySymbol: settings['Currency Symbol'] || '৳',
@@ -1583,6 +1828,9 @@ function getSweetFactoryBootstrap(token, filters) {
       doiBatches: doiBatches.reverse(),
       dispatches: dispatches.reverse(),
       damageLogs: damageLogs.reverse(),
+      openMilkPurchases: openMilkPurchases,
+      openSweetBatches: openSweetBatches,
+      openDoiBatches: openDoiBatches,
       products: products,
       suppliers: suppliers,
       bankAccounts: bankAccounts
