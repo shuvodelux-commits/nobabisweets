@@ -1,0 +1,228 @@
+<style>
+  /* =====================================================================
+   * Nobabi Sweets ERP — Royal Rose & Sweet Crimson Rebrand Theme
+   * Loaded right after style.html & expenseCompactStyle.html so all
+   * existing ERP pages inherit the warm pink/crimson palette, smooth
+   * motion tokens, and universal rounded pill buttons without duplicating
+   * or risking edits to the 3,700-line base stylesheet.
+   * ===================================================================== */
+  :root {
+    --color-primary: #d81b60;
+    --color-primary-dark: #a31246;
+    --color-primary-light: #ffe4ee;
+    --color-accent: #f43f5e;
+    --color-accent-soft: #fff0f5;
+
+    --color-bg: #fff8fa;
+    --color-surface: #ffffff;
+    --color-border: #f5d0de;
+    --color-text: #2a0e19;
+    --color-text-muted: #7a4b5c;
+
+    --color-success: #0f8a5f;
+    --color-success-light: #e6f7ef;
+    --color-danger: #c81e3a;
+    --color-danger-light: #ffe5ea;
+    --color-warning: #d97706;
+    --color-warning-light: #fff4df;
+
+    --radius: 16px;
+    --radius-sm: 12px;
+    --radius-pill: 9999px;
+
+    /* Standardized motion tokens (minimum 250ms–300ms visible transitions) */
+    --duration-fast: 100ms;
+    --duration-normal: 150ms;
+    --duration-dropdown: 200ms;
+    --duration-modal: 250ms;
+    --duration-drawer: 350ms;
+    --duration-page: 400ms;
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+    --stagger-delay: 30ms;
+
+    --shadow-sm: 0 2px 8px rgba(163, 18, 70, 0.06);
+    --shadow-md: 0 10px 28px rgba(163, 18, 70, 0.12);
+  }
+
+  body {
+    background: linear-gradient(165deg, #fff7fa 0%, #fffafd 52%, #ffeff5 100%);
+    color: var(--color-text);
+  }
+
+  /* ---- Sidebar & Topbar Royal Rose Styling ---- */
+  .sidebar {
+    background: linear-gradient(180deg, #ffffff 0%, #fff4f8 100%);
+    border-right: 1px solid var(--color-border);
+  }
+
+  .logo-mark,
+  #loginLogoMark {
+    background: linear-gradient(135deg, #a31246 0%, #d81b60 55%, #f43f5e 100%) !important;
+    color: #ffffff !important;
+    border-radius: 14px !important;
+    box-shadow: 0 6px 16px rgba(216, 27, 96, 0.28);
+  }
+
+  .topbar {
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .nav-item {
+    border-radius: var(--radius-pill) !important;
+    transition: background-color var(--duration-modal) var(--ease-standard),
+                color var(--duration-modal) var(--ease-standard),
+                transform var(--duration-modal) var(--ease-standard);
+  }
+
+  .nav-item:hover {
+    background: #fff0f5;
+    color: var(--color-primary-dark);
+  }
+
+  .nav-item.active {
+    background: linear-gradient(135deg, #d81b60 0%, #ec4899 100%) !important;
+    color: #ffffff !important;
+    box-shadow: 0 6px 14px rgba(216, 27, 96, 0.24);
+  }
+
+  .nav-item.active .bn-hint {
+    color: rgba(255, 255, 255, 0.9) !important;
+  }
+
+  /* ---- Universal Rounded Pill Buttons Across Entire ERP ---- */
+  button,
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-success,
+  .btn-warning,
+  .btn-ghost,
+  .btn-sm,
+  .btn-lg,
+  .icon-btn,
+  .tab-btn,
+  .tabs button,
+  .tabs .tab,
+  .modal-close,
+  .topbar-date-toggle,
+  .calc-clear-btn,
+  .mobile-nav-item,
+  input[type="submit"],
+  input[type="button"] {
+    border-radius: var(--radius-pill) !important;
+    transition: background-color var(--duration-modal) var(--ease-standard),
+                border-color var(--duration-modal) var(--ease-standard),
+                box-shadow var(--duration-modal) var(--ease-standard),
+                transform var(--duration-modal) var(--ease-standard),
+                color var(--duration-modal) var(--ease-standard);
+  }
+
+  .btn {
+    border: 1px solid #f2bdd0;
+    background: #ffffff;
+    color: var(--color-primary-dark);
+    font-weight: 600;
+  }
+
+  .btn:hover:not(:disabled) {
+    background: #fff1f6;
+    border-color: var(--color-primary);
+    transform: translateY(-1px);
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #b8144d 0%, #d81b60 55%, #f43f5e 100%) !important;
+    border-color: transparent !important;
+    color: #ffffff !important;
+    box-shadow: 0 5px 14px rgba(216, 27, 96, 0.26);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #9f1239 0%, #c2185b 55%, #e11d48 100%) !important;
+    box-shadow: 0 8px 18px rgba(216, 27, 96, 0.34);
+    transform: translateY(-1px);
+  }
+
+  .btn-danger {
+    background: linear-gradient(135deg, #b91c1c 0%, #e11d48 100%) !important;
+    border-color: transparent !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(200, 30, 58, 0.22);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: linear-gradient(135deg, #991b1b 0%, #be123c 100%) !important;
+  }
+
+  .btn-success {
+    background: linear-gradient(135deg, #0d7a53 0%, #10b981 100%) !important;
+    border-color: transparent !important;
+    color: #ffffff !important;
+  }
+
+  .calc-key {
+    border-radius: 16px !important;
+  }
+
+  .calc-key-equals {
+    background: linear-gradient(135deg, #b8144d 0%, #e11d48 100%) !important;
+    color: #ffffff !important;
+  }
+
+  /* ---- Tabs, Cards, Tables & Inputs ---- */
+  .tabs .tab.active,
+  .tabs button.active,
+  .tab-btn.active {
+    background: linear-gradient(135deg, #d81b60 0%, #ec4899 100%) !important;
+    color: #ffffff !important;
+    border-color: transparent !important;
+    box-shadow: 0 4px 12px rgba(216, 27, 96, 0.22);
+  }
+
+  .card {
+    border-color: var(--color-border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+  }
+
+  table thead th {
+    background: #fff0f5;
+    color: #881337;
+    border-bottom-color: #f4c2d5;
+  }
+
+  tbody tr:hover {
+    background: #fff9fb;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--color-primary) !important;
+    box-shadow: 0 0 0 3px rgba(216, 27, 96, 0.16) !important;
+    outline: none;
+  }
+
+  .badge {
+    border-radius: var(--radius-pill) !important;
+  }
+
+  .login-overlay {
+    background: radial-gradient(circle at top right, #ffd6e6 0%, #fff6f9 55%, #ffe9f1 100%) !important;
+  }
+
+  .login-card {
+    border: 1px solid #f4c2d5 !important;
+    border-radius: 22px !important;
+    box-shadow: 0 18px 42px rgba(184, 20, 77, 0.14) !important;
+  }
+
+  .spinner {
+    border-top-color: var(--color-primary) !important;
+  }
+</style>

@@ -4,7 +4,7 @@
   <base target="_top">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0d5bd7">
+  <meta name="theme-color" content="#d81b60">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -13,21 +13,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet">
   <?!= include('style'); ?>
   <?!= include('expenseCompactStyle'); ?>
+  <?!= include('nobabiTheme'); ?>
 </head>
 <body>
-  <!--
-    The login card. It sits OUTSIDE #app so it can cover the whole window
-    before the shell is ready. javascript.html shows or hides it depending
-    on whether a valid session token exists.
-
-    This include was missing before, which is why login.html existed as
-    complete markup that never appeared on screen.
-  -->
   <?!= include('login'); ?>
 
-  <!-- ===== Global Cash Session overlays =====
-       Kept outside #app so hidden SPA pages cannot hide the session workflow. -->
-  <!-- ===== Cash Session details / start modal ===== -->
+  <!-- ===== Global Cash Session overlays ===== -->
   <div class="modal-overlay" id="posSessionModal" hidden>
     <div class="modal pos-session-modal">
       <div class="modal-header">
@@ -45,7 +36,7 @@
           </div>
           <div class="field-error" id="posStartSessionError"></div>
         </div>
-  
+
         <div id="posSessionBanner" class="pos-session-detail-panel" hidden>
           <div class="session-mobile-head">
             <div class="session-mobile-status">
@@ -69,7 +60,7 @@
       </div>
     </div>
   </div>
-  
+
   <!-- ===== Close Day modal ===== -->
   <div class="modal-overlay" id="posCloseModal" hidden>
     <div class="modal">
@@ -93,16 +84,15 @@
   <div id="app" style="visibility:hidden;">
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
-        <div class="logo-mark" id="logoMark">HS</div>
-        <div class="shop-name" id="shopNameLabel">Hardware Store ERP</div>
+        <div class="logo-mark" id="logoMark">NS</div>
+        <div class="shop-name" id="shopNameLabel">Nobabi Sweets</div>
         <button id="sidebarCollapseBtn" class="icon-btn sidebar-collapse-btn" type="button" aria-label="Collapse sidebar" title="Collapse sidebar">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
       <nav class="nav-list" id="navList"><!-- built by javascript.html from UI.gs's NAV_ITEMS -->
       </nav>
-      <!-- javascript.html replaces this with the signed-in user + Sign out button -->
-      <div class="sidebar-footer">Hardware ERP</div>
+      <div class="sidebar-footer">Nobabi Sweets ERP</div>
     </aside>
     <button id="sidebarBackdrop" class="sidebar-backdrop" type="button" aria-label="Collapse sidebar" tabindex="-1"></button>
 
@@ -122,8 +112,6 @@
             <div class="topbar-date-row"><span class="topbar-date-label">হিজরি</span><strong id="arabicDateView"></strong></div>
           </div>
         </div>
-        <!-- Global Cash Session control. The dialog lives outside #app so it
-             remains available from every module, not only POS. -->
         <button id="cashSessionToggleBtn" class="icon-btn topbar-cash-session-btn" type="button"
                 title="Cash Session" aria-label="Cash Session" aria-haspopup="dialog"
                 aria-controls="posSessionModal" hidden>
@@ -133,15 +121,9 @@
           <span class="topbar-cash-session-label">Cash Session</span>
           <span class="topbar-cash-session-status is-closed" id="cashSessionTopbarStatus">Closed</span>
         </button>
-        <!-- Scratchpad calculator, opened over whichever page is on screen.
-             wireCalcPanel_() in javascript.html owns the toggle/outside-click/
-             Escape wiring; #calcPanel below is the panel it shows. -->
         <button id="calcToggleBtn" class="icon-btn" title="Calculator" aria-haspopup="true" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="18" height="18"><rect x="4" y="2" width="16" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 6h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="7.5" cy="11" r="1" fill="currentColor"/><circle cx="12" cy="11" r="1" fill="currentColor"/><circle cx="16.5" cy="11" r="1" fill="currentColor"/><circle cx="7.5" cy="15" r="1" fill="currentColor"/><circle cx="12" cy="15" r="1" fill="currentColor"/><circle cx="16.5" cy="15" r="1" fill="currentColor"/><circle cx="7.5" cy="19" r="1" fill="currentColor"/><circle cx="12" cy="19" r="1" fill="currentColor"/><rect x="14.3" y="17" width="3.5" height="4" rx="0.6" fill="currentColor"/></svg>
         </button>
-        <!-- One Refresh button for the whole app. Each page registers its own
-             loader via registerPageReload(), so this works everywhere without
-             a button being added to every page file. -->
         <button id="refreshBtn" class="icon-btn" title="Refresh this page" onclick="refreshCurrentPage()">
           <svg viewBox="0 0 24 24" width="18" height="18"><path d="M20 11a8 8 0 1 0-.6 3M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>Refresh</span>
@@ -149,11 +131,6 @@
       </header>
 
       <main class="content" id="content">
-        <!-- Sub-tabs for grouped modules (Sales > Invoices/Returns,
-             Settings > General/Users/Roles). javascript.html fills this in
-             from NAV_ITEMS on every page change and hides it when the
-             current module has no children, so no page file needs to know
-             it exists. -->
         <div class="tabs" id="subNav" hidden></div>
 
         <section class="page" id="page-noAccess" data-page="noAccess" hidden>
@@ -170,6 +147,12 @@
         </section>
         <section class="page" id="page-counter" data-page="counter" hidden>
           <?!= include('counter'); ?>
+        </section>
+        <section class="page" id="page-sweetFactory" data-page="sweetFactory" hidden>
+          <div class="card">
+            <h3>Sweet Factory &amp; Damage <span class="bn-hint" style="display:inline;">— মিষ্টি ও দই কারখানা</span></h3>
+            <p style="color:var(--color-text-muted); margin-top:8px;">Backend Phase 1 &amp; Phase 2 engine is active. Phase 3 interactive Sweet Factory UI will mount here.</p>
+          </div>
         </section>
         <section class="page" id="page-sales" data-page="sales" hidden>
           <?!= include('sales'); ?>
@@ -249,8 +232,6 @@
         <section class="page" id="page-cashReconciliation" data-page="cashReconciliation" hidden>
           <?!= include('cashReconciliation'); ?>
         </section>
-        <!-- Users and Roles: complete since the Phase 1 permission work, but
-             they had no section here, so there was no way to reach them. -->
         <section class="page" id="page-users" data-page="users" hidden>
           <?!= include('users'); ?>
         </section>
@@ -260,15 +241,11 @@
       </main>
     </div>
 
-
-    <!-- Phone/PWA navigation. Visibility is CSS-controlled and the actual
-         destinations are permission-filtered from the same NAV_ITEMS as the
-         desktop sidebar. -->
     <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Primary mobile navigation">
       <button type="button" class="mobile-nav-item" data-mobile-page="dashboard" onclick="goToPage('dashboard')"><span class="mobile-nav-icon" data-mobile-icon="dashboard"></span><span>Dashboard</span></button>
       <button type="button" class="mobile-nav-item" data-mobile-page="pos" onclick="goToPage('posv2')"><span class="mobile-nav-icon" data-mobile-icon="pos"></span><span>POS</span></button>
+      <button type="button" class="mobile-nav-item" data-mobile-page="sweetFactory" onclick="goToPage('sweetFactory')"><span class="mobile-nav-icon" data-mobile-icon="products"></span><span>Factory</span></button>
       <button type="button" class="mobile-nav-item" data-mobile-page="sales" onclick="goToPage('sales')"><span class="mobile-nav-icon" data-mobile-icon="sales"></span><span>Sales</span></button>
-      <button type="button" class="mobile-nav-item" data-mobile-page="products" onclick="goToPage('products')"><span class="mobile-nav-icon" data-mobile-icon="products"></span><span>Products</span></button>
       <button type="button" class="mobile-nav-item" data-mobile-page="more" onclick="openMobileMore_()"><span class="mobile-nav-more-icon" aria-hidden="true">•••</span><span>More</span></button>
     </nav>
 
@@ -286,8 +263,6 @@
 
   </div>
 
-  <!-- Global confirmation safety layer. Lives outside #app so it remains
-       visible regardless of which SPA page section is hidden. -->
   <div class="confirm-action-overlay" id="confirmActionModal" hidden>
     <section class="confirm-action-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmActionTitle">
       <div class="confirm-action-header">
@@ -310,19 +285,12 @@
     </section>
   </div>
 
-  <!-- Off-screen host for one-page printing (invoices and ledger ranges). -->
   <div id="printHost"></div>
 
-  <!-- Desktop-friendly floating horizontal scrollbar. It is synced by javascript.html
-       with the currently relevant wide table/list so horizontal scrolling never
-       requires reaching the bottom of a long page. -->
   <div id="floatingHScroll" class="floating-hscroll" hidden aria-label="Horizontal scroll">
     <div id="floatingHScrollInner"></div>
   </div>
 
-  <!-- Scratchpad calculator panel. Lives outside #app, like the other shared
-       overlays below, so it floats above whichever page is on screen instead
-       of being one more thing every page file has to include. -->
   <div id="calcPanel" class="calc-panel" hidden>
     <div class="calc-panel-header">
       <h3>Calculator</h3>
@@ -336,10 +304,6 @@
       <span>Total</span>
       <span class="calc-total-value" id="calcTotalValue">0</span>
     </div>
-    <!-- Touch keypad. A single delegated listener in wireCalcKeypad_() (javascript.html)
-         reads data-action/data-value off whichever button was tapped, so this grid
-         never needs per-button wiring or a rebuild. Typing on a real keyboard still
-         works on the line inputs above — this is an alternative input, not a replacement. -->
     <div class="calc-keypad" id="calcKeypad">
       <button type="button" class="calc-key calc-key-fn" data-action="paren-open">(</button>
       <button type="button" class="calc-key calc-key-fn" data-action="paren-close">)</button>

@@ -1,8 +1,8 @@
 /**
  * Setup.gs
  * ---------------------------------------------------------------------
- * Run setupSystem() once — via the "Hardware ERP" menu in the Google
- * Sheet, or from the Apps Script editor — to create every sheet, header
+ * Run setupSystem_() once — via the "Nobabi Sweets ERP" menu in Google
+ * Sheets, or from the Apps Script editor — to create every sheet, header
  * row, and default setting the app needs. Safe to re-run any time: it
  * only fills in what's missing and never touches existing data.
  * ---------------------------------------------------------------------
@@ -18,13 +18,16 @@ function setupSystem_() {
 
     seedDefaultSettings_();
     seedProductCategoriesAndUnits_();
+    if (typeof seedSweetFactoryMasterData_ === 'function') {
+      seedSweetFactoryMasterData_();
+    }
     migrateStockLotSellPrices_();
     initIdCounters_();
 
     SpreadsheetApp.flush();
 
     const ui = SpreadsheetApp.getUi();
-    ui.alert('Setup complete', 'All sheets and default settings are ready. Reload the app tab to see it.', ui.ButtonSet.OK);
+    ui.alert('Setup complete', 'All Nobabi Sweets ERP sheets and default settings are ready. Reload the app tab to see it.', ui.ButtonSet.OK);
     return ok_('System setup complete.');
   } catch (err) {
     logError_('setupSystem', err);
@@ -47,11 +50,7 @@ function seedDefaultSettings_() {
 /**
  * One-time bootstrap for existing installs: seeds Product Categories /
  * Product Units from whatever distinct Category/Unit text already exists
- * on Products, so the new managed dropdowns start non-empty instead of
- * forcing every existing value to be re-typed by hand. Only runs while the
- * respective sheet is still empty — once a category/unit has been added or
- * deleted through the app, re-running Setup must never re-seed on top of
- * that.
+ * on Products, so the managed dropdowns start non-empty.
  */
 function seedProductCategoriesAndUnits_() {
   const products = getAllRows_('PRODUCTS');
@@ -84,9 +83,7 @@ function initIdCounters_() {
 
 /**
  * Scans every ID column for the highest number already used and pushes
- * each counter up to match. Run this after typing rows in by hand (or
- * pasting data) with IDs like PRD-000012, so the next auto-generated ID
- * from generateId_() continues from there instead of colliding.
+ * each counter up to match.
  */
 function syncIdCounters_() {
   const ui = SpreadsheetApp.getUi();
