@@ -9,15 +9,19 @@
  *     + Factory Sweets Stock + Factory Doi Stock) as a live Current Asset
  *     so Assets === Liabilities + Equity holds to 0.00 across all factory
  *     purchases, production batches, dispatches, and 4-way damages.
+ *   - getSweetFactoryReport() provides a printable date-range operational
+ *     & damage report covering Sweets/Doi Milk, Chhana/Misti/6-Pot Doi
+ *     output, Dispatches, and 4-Way Factory/Shop Damage breakdown.
  * ---------------------------------------------------------------------
  */
 
 const REPORT_TYPES = [
-  { key: 'sales',    label: 'Sales' },
-  { key: 'purchase', label: 'Purchase' },
-  { key: 'stock',    label: 'Stock & Valuation' },
-  { key: 'cashbank', label: 'Cash & Bank' },
-  { key: 'profit',   label: 'Profit' },
+  { key: 'sales',        label: 'Sales' },
+  { key: 'purchase',     label: 'Purchase' },
+  { key: 'stock',        label: 'Stock & Valuation' },
+  { key: 'cashbank',     label: 'Cash & Bank' },
+  { key: 'profit',       label: 'Profit' },
+  { key: 'sweetfactory', label: 'Sweet Factory & Damage' },
   { key: 'balancesheet', label: 'Balance Sheet' }
 ];
 
@@ -810,6 +814,310 @@ function getProfitReport(token, filters) {
     return ok_(result);
   } catch (err) {
     logError_('getProfitReport', err);
+    return fail_(err.message);
+  }
+}
+
+// ----------------------------------------- Sweet Factory & Damage Report
+
+/**
+ * Date-range operational & 4-way damage report for Nobabi Sweets ERP:
+ * Sweets & Doi Milk buying, Chhana/Misti/6-Pot Doi production, Dispatches
+ * to Shop, and Factory vs. Shop Damage breakdown.
+ */
+function getSweetFactoryReport(token, filters) {
+  try {
+    requirePermission_(token, 'reports', 'view');
+    const range = reportRange_(filters);
+
+    const milks = activeRows_('FACTORY_MILK_PURCHASES').filter(function (r) {
+      return inRange_(safeDateOnly_(r['Date']), range);
+    });
+    const sweetBatches = activeRows_('FACTORY_SWEET_BATCHES').filter(function (r) {
+      return inRange_(safeDateOnly_(r['Date']), range);
+    });
+    const doiBatches = activeRows_('FACTORY_DOI_BATCHES').filter(function (r) {
+      return inRange_(safeDateOnly_(r['Date']), range);
+    });
+    const dispatches = activeRows_('FACTORY_DISPATCHES').filter(function (r) {
+      return inRange_(safeDateOnly_(r['Date']), range);
+    });
+    const damages = activeRows_('DAMAGE_LOGS').filter(function (r) {
+      return inRange_(safeDateOnly_(r['Date']), range);
+    });
+
+    const totals = {
+      sweetMilkKg: 0,
+      sweetMilkMon: 0,
+      sweetMilkAmount: 0,
+      sweetMilkDamagedKg: 0,
+      chhanaKg: 0,
+      chhanaYieldPct: 0,
+      sweetMadeKg: 0,
+      sweetFactoryDamageKg: 0,
+      sweetDispatchedKg: 0,
+      sweetDispatchCost: 0,
+      doiMilkKg: 0,
+      doiMilkMon: 0,
+      doiMilkAmount: 0,
+      doiMilkDamagedKg: 0,
+      doiPotsMade: 0,
+      doiFactoryDamagePcs: 0,
+      doiDispatchedPcs: 0,
+      doiDispatchCost: 0,
+      totalDispatchCost: 0,
+      factorySweetsDamageLoss: 0,
+      factoryDoiDamageLoss: 0,
+      factoryDamageLoss: 0,
+      shopSweetsDamageLoss: 0,
+      shopDoiDamageLoss: 0,
+      shopDamageLoss: 0,
+      totalDamageLoss: 0,
+      liveFactoryInventoryValue: typeof getFactoryInventoryValue_ === 'function' ? getFactoryInventoryValue_() : 0
+    };
+
+    const byDay = {};
+    function dayBucket_(dateStr) {
+      if (!byDay[dateStr]) {
+        byDay[dateStr] = {
+          date: dateStr,
+          sweetMilkKg: 0,
+          chhanaKg: 0,
+          sweetMadeKg: 0,
+          doiMilkKg: 0,
+          doiPotsMade: 0,
+          dispatchedSweetKg: 0,
+          dispatchedDoiPcs: 0,
+          factoryDamageLoss: 0,
+          shopDamageLoss: 0
+        };
+      }
+      return byDay[dateStr];
+    }
+
+    milks.forEach(function (m) {
+      const day = safeDateOnly_(m['Date']);
+      const kg = Number(m['Milk Kg']) || 0;
+      const amt = Number(m['Total Amount']) || 0;
+      const d = dayBucket_(day);
+      if (m['Side'] === 'Doi') {
+        totals.doiMilkKg = roundMoney_(totals.doiMilkKg + kg);
+        totals.doiMilkAmount = roundMoney_(totals.doiMilkAmount + amt);
+        d.doiMilkKg = roundMoney_(d.doiMilkKg + kg);
+      } else {
+        totals.sweetMilkKg = roundMoney_(totals.sweetMilkKg + kg);
+        totals.sweetMilkAmount = roundMoney_(totals.sweetMilkAmount + amt);
+        d.sweetMilkKg = roundMoney_(d.sweetMilkKg + kg);
+      }
+    });
+    totals.sweetMilkMon = roundMoney_(totals.sweetMilkKg / 40);
+    totals.doiMilkMon = roundMoney_(totals.doiMilkKg / 40);
+
+    const sweetsByItem = {};
+    function sweetBucket_(name) {
+      const key = String(name || 'Misti');
+      if (!sweetsByItem[key]) {
+        sweetsByItem[key] = {
+          label: key,
+          milkUsedKg: 0,
+          chhanaKg: 0,
+          madeKg: 0,
+          factoryDamagedKg: 0,
+          dispatchedKg: 0,
+          shopDamagedKg: 0,
+          milkCost: 0
+        };
+      }
+      return sweetsByItem[key];
+    }
+
+    sweetBatches.forEach(function (b) {
+      const day = safeDateOnly_(b['Date']);
+      const chhana = Number(b['Chhana Kg']) || 0;
+      const made = Number(b['Made Kg']) || 0;
+      const milkUsed = Number(b['Milk Used Kg']) || 0;
+      const milkCost = Number(b['Milk Cost']) || 0;
+      totals.chhanaKg = roundMoney_(totals.chhanaKg + chhana);
+      totals.sweetMadeKg = roundMoney_(totals.sweetMadeKg + made);
+
+      const d = dayBucket_(day);
+      d.chhanaKg = roundMoney_(d.chhanaKg + chhana);
+      d.sweetMadeKg = roundMoney_(d.sweetMadeKg + made);
+
+      const sb = sweetBucket_(b['Sweet Name']);
+      sb.milkUsedKg = roundMoney_(sb.milkUsedKg + milkUsed);
+      sb.chhanaKg = roundMoney_(sb.chhanaKg + chhana);
+      sb.madeKg = roundMoney_(sb.madeKg + made);
+      sb.milkCost = roundMoney_(sb.milkCost + milkCost);
+    });
+    totals.chhanaYieldPct = totals.sweetMilkKg > 0
+      ? roundMoney_((totals.chhanaKg / totals.sweetMilkKg) * 100)
+      : 0;
+
+    const doiByTypeMap = {};
+    if (typeof NOBABI_DOI_POT_TYPES !== 'undefined' && Array.isArray(NOBABI_DOI_POT_TYPES)) {
+      NOBABI_DOI_POT_TYPES.forEach(function (t) {
+        doiByTypeMap[t.name] = {
+          label: t.name,
+          potsMade: 0,
+          factoryDamaged: 0,
+          dispatched: 0,
+          shopDamaged: 0,
+          milkCost: 0
+        };
+      });
+    }
+    function doiBucket_(name) {
+      const key = String(name || 'Other Doi');
+      if (!doiByTypeMap[key]) {
+        doiByTypeMap[key] = {
+          label: key,
+          potsMade: 0,
+          factoryDamaged: 0,
+          dispatched: 0,
+          shopDamaged: 0,
+          milkCost: 0
+        };
+      }
+      return doiByTypeMap[key];
+    }
+
+    doiBatches.forEach(function (b) {
+      const day = safeDateOnly_(b['Date']);
+      const pots = Number(b['Pots Made']) || 0;
+      const milkCost = Number(b['Milk Cost']) || 0;
+      totals.doiPotsMade = roundMoney_(totals.doiPotsMade + pots);
+
+      const d = dayBucket_(day);
+      d.doiPotsMade = roundMoney_(d.doiPotsMade + pots);
+
+      const db = doiBucket_(b['Doi Type']);
+      db.potsMade = roundMoney_(db.potsMade + pots);
+      db.milkCost = roundMoney_(db.milkCost + milkCost);
+    });
+
+    dispatches.forEach(function (r) {
+      const day = safeDateOnly_(r['Date']);
+      const qty = Number(r['Quantity']) || 0;
+      const cost = Number(r['Total Cost']) || 0;
+      const d = dayBucket_(day);
+      if (r['Side'] === 'Doi') {
+        totals.doiDispatchedPcs = roundMoney_(totals.doiDispatchedPcs + qty);
+        totals.doiDispatchCost = roundMoney_(totals.doiDispatchCost + cost);
+        d.dispatchedDoiPcs = roundMoney_(d.dispatchedDoiPcs + qty);
+        doiBucket_(r['Item Name']).dispatched = roundMoney_(doiBucket_(r['Item Name']).dispatched + qty);
+      } else {
+        totals.sweetDispatchedKg = roundMoney_(totals.sweetDispatchedKg + qty);
+        totals.sweetDispatchCost = roundMoney_(totals.sweetDispatchCost + cost);
+        d.dispatchedSweetKg = roundMoney_(d.dispatchedSweetKg + qty);
+        sweetBucket_(r['Item Name']).dispatchedKg = roundMoney_(sweetBucket_(r['Item Name']).dispatchedKg + qty);
+      }
+    });
+    totals.totalDispatchCost = roundMoney_(totals.sweetDispatchCost + totals.doiDispatchCost);
+
+    const damageBuckets = {
+      'Factory|Doi':    { label: 'Factory Damage - Doi',    location: 'Factory', side: 'Doi',    entries: 0, milkKg: 0, finishedQty: 0, unit: 'pcs', lossAmount: 0 },
+      'Factory|Sweets': { label: 'Factory Damage - Sweets', location: 'Factory', side: 'Sweets', entries: 0, milkKg: 0, finishedQty: 0, unit: 'kg',  lossAmount: 0 },
+      'Shop|Sweets':    { label: 'Shop Damage - Sweets',    location: 'Shop',    side: 'Sweets', entries: 0, milkKg: 0, finishedQty: 0, unit: 'kg',  lossAmount: 0 },
+      'Shop|Doi':       { label: 'Shop Damage - Doi',       location: 'Shop',    side: 'Doi',    entries: 0, milkKg: 0, finishedQty: 0, unit: 'pcs', lossAmount: 0 }
+    };
+
+    const damageLogRows = damages.map(function (dmg) {
+      const day = safeDateOnly_(dmg['Date']);
+      const loc = dmg['Location'] === 'Shop' ? 'Shop' : 'Factory';
+      const side = dmg['Side'] === 'Doi' ? 'Doi' : 'Sweets';
+      const stage = String(dmg['Damage Stage'] || '');
+      const qty = Number(dmg['Quantity']) || 0;
+      const loss = Number(dmg['Loss Amount']) || 0;
+      const d = dayBucket_(day);
+      const bucket = damageBuckets[loc + '|' + side];
+
+      bucket.entries++;
+      bucket.lossAmount = roundMoney_(bucket.lossAmount + loss);
+
+      if (loc === 'Factory') {
+        totals.factoryDamageLoss = roundMoney_(totals.factoryDamageLoss + loss);
+        d.factoryDamageLoss = roundMoney_(d.factoryDamageLoss + loss);
+        if (side === 'Doi') {
+          totals.factoryDoiDamageLoss = roundMoney_(totals.factoryDoiDamageLoss + loss);
+          if (stage === 'Raw_Milk_Failed') {
+            totals.doiMilkDamagedKg = roundMoney_(totals.doiMilkDamagedKg + qty);
+            bucket.milkKg = roundMoney_(bucket.milkKg + qty);
+          } else {
+            totals.doiFactoryDamagePcs = roundMoney_(totals.doiFactoryDamagePcs + qty);
+            bucket.finishedQty = roundMoney_(bucket.finishedQty + qty);
+            doiBucket_(dmg['Item Name']).factoryDamaged = roundMoney_(doiBucket_(dmg['Item Name']).factoryDamaged + qty);
+          }
+        } else {
+          totals.factorySweetsDamageLoss = roundMoney_(totals.factorySweetsDamageLoss + loss);
+          if (stage === 'Raw_Milk_Failed') {
+            totals.sweetMilkDamagedKg = roundMoney_(totals.sweetMilkDamagedKg + qty);
+            bucket.milkKg = roundMoney_(bucket.milkKg + qty);
+          } else {
+            totals.sweetFactoryDamageKg = roundMoney_(totals.sweetFactoryDamageKg + qty);
+            bucket.finishedQty = roundMoney_(bucket.finishedQty + qty);
+            sweetBucket_(dmg['Item Name']).factoryDamagedKg = roundMoney_(sweetBucket_(dmg['Item Name']).factoryDamagedKg + qty);
+          }
+        }
+      } else {
+        totals.shopDamageLoss = roundMoney_(totals.shopDamageLoss + loss);
+        d.shopDamageLoss = roundMoney_(d.shopDamageLoss + loss);
+        bucket.finishedQty = roundMoney_(bucket.finishedQty + qty);
+        if (side === 'Doi') {
+          totals.shopDoiDamageLoss = roundMoney_(totals.shopDoiDamageLoss + loss);
+          doiBucket_(dmg['Item Name']).shopDamaged = roundMoney_(doiBucket_(dmg['Item Name']).shopDamaged + qty);
+        } else {
+          totals.shopSweetsDamageLoss = roundMoney_(totals.shopSweetsDamageLoss + loss);
+          sweetBucket_(dmg['Item Name']).shopDamagedKg = roundMoney_(sweetBucket_(dmg['Item Name']).shopDamagedKg + qty);
+        }
+      }
+
+      return {
+        damageId: dmg['Damage ID'],
+        date: day,
+        location: loc,
+        side: side,
+        stage: stage,
+        itemName: dmg['Item Name'] || '',
+        qty: qty,
+        unit: dmg['Unit'] || (side === 'Doi' ? 'pcs' : 'kg'),
+        lossAmount: loss,
+        reason: dmg['Reason'] || ''
+      };
+    }).sort(function (a, b) {
+      return String(b.date + '|' + b.damageId).localeCompare(String(a.date + '|' + a.damageId));
+    });
+
+    totals.totalDamageLoss = roundMoney_(totals.factoryDamageLoss + totals.shopDamageLoss);
+
+    const damageByBucket = Object.keys(damageBuckets).map(function (k) {
+      const b = damageBuckets[k];
+      const parts = [];
+      if (b.milkKg > 0) parts.push(b.milkKg + ' kg milk');
+      if (b.finishedQty > 0) parts.push(b.finishedQty + ' ' + b.unit);
+      return {
+        label: b.label,
+        location: b.location,
+        side: b.side,
+        entries: b.entries,
+        milkKg: b.milkKg,
+        finishedQty: b.finishedQty,
+        qtySummary: parts.length ? parts.join(' + ') : '0',
+        lossAmount: b.lossAmount
+      };
+    });
+
+    return ok_({
+      range: range,
+      totals: totals,
+      damageByBucket: damageByBucket,
+      doiByType: Object.keys(doiByTypeMap).map(function (k) { return doiByTypeMap[k]; }),
+      sweetsByItem: sortedByDesc_(sweetsByItem, 'madeKg'),
+      byDay: Object.keys(byDay).sort().map(function (k) { return byDay[k]; }),
+      damageLogs: damageLogRows
+    });
+  } catch (err) {
+    logError_('getSweetFactoryReport', err);
     return fail_(err.message);
   }
 }
