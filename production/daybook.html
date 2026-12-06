@@ -80,7 +80,7 @@
       dbState.currencySymbol = data.currencySymbol;
       var sel = document.getElementById('dbModule');
       sel.innerHTML = '<option value="">All modules</option>';
-      data.modules.forEach(function (m) { sel.innerHTML += '<option value="' + m + '">' + m + '</option>'; });
+      data.modules.forEach(function (m) { sel.innerHTML += '<option value="' + escapeHtml(m) + '">' + escapeHtml(m) + '</option>'; });
       var today = dbToday_();
       document.getElementById('dbDateFrom').value = today;
       document.getElementById('dbDateTo').value = today;
@@ -99,8 +99,6 @@
       includeDeleted: !!(document.getElementById('dbShowDeleted') || {}).checked
     };
     return withLoader(serverCall('getDayBookTransactions', authToken, filters)).then(function (data) {
-      // New shape: { rows, totals, isAdmin, count }. Tolerates the old bare
-      // array too, so a half-applied update degrades instead of breaking.
       var payload = Array.isArray(data) ? { rows: data, totals: null, isAdmin: false } : data;
       dbState.transactions = payload.rows || [];
       dbState.totals = payload.totals || null;
@@ -109,17 +107,28 @@
     }).catch(function (err) { showToast(err.message, 'error'); });
   }
 
+  function dbStatusBadge_(status) {
+    var s = String(status || 'Active');
+    if (s === 'Cancelled' || s === 'Due' || s === 'Deleted' || s === 'Damaged' || s === 'Full_Damage') {
+      return '<span class="badge badge-danger">' + escapeHtml(s === 'Full_Damage' ? 'Full Damage' : s) + '</span>';
+    }
+    if (s === 'Partial' || s === 'Reversed') {
+      return '<span class="badge badge-warning">' + escapeHtml(s) + '</span>';
+    }
+    return '<span class="badge badge-success">' + escapeHtml(s) + '</span>';
+  }
+
   function dbRender() {
     var rows = dbState.transactions;
     var body = document.getElementById('dbTableBody');
     body.innerHTML = '';
     var totalIn = 0, totalOut = 0;
     rows.forEach(function (r, idx) {
-      totalIn += r.cashIn || 0;
-      totalOut += r.cashOut || 0;
-      var statusBadge = r.status === 'Cancelled'
-        ? '<span class="badge badge-danger">Cancelled</span>'
-        : (r.status === 'Due' ? '<span class="badge badge-danger">Due</span>' : (r.status === 'Partial' ? '<span class="badge badge-warning">Partial</span>' : '<span class="badge badge-success">' + escapeHtml(r.status || 'Active') + '</span>'));
+      if (!r.isDeleted) {
+        totalIn += r.cashIn || 0;
+        totalOut += r.cashOut || 0;
+      }
+      var statusBadge = dbStatusBadge_(r.status);
       var backdatedBadge = r.isBackdated ? ' <span class="badge badge-warning" title="Entered ' + r.backdatedDays + ' day(s) late' + (r.backdatedReason ? ' \u2014 ' + escapeHtml(r.backdatedReason) : '') + '">\u26a0 Backdated</span>' : '';
       var tr = document.createElement('tr');
       tr.innerHTML =
@@ -131,7 +140,7 @@
         '<td>' + escapeHtml(r.party || '') + '</td>' +
         '<td>' + escapeHtml(r.description || '') + '</td>' +
         '<td>' + escapeHtml(r.paymentMethod || '') + '</td>' +
-         '<td class="num" style="color:var(--color-success);">' + (r.cashIn ? formatMoney(r.cashIn) : '') + '</td>' +
+        '<td class="num" style="color:var(--color-success);">' + (r.cashIn ? formatMoney(r.cashIn) : '') + '</td>' +
         '<td class="num" style="color:var(--color-danger);">' + (r.cashOut ? formatMoney(r.cashOut) : '') + '</td>' +
         '<td class="num" style="color:var(--color-success);">' + (r.bankIn ? formatMoney(r.bankIn) : '') + '</td>' +
         '<td class="num" style="color:var(--color-danger);">' + (r.bankOut ? formatMoney(r.bankOut) : '') + '</td>' +
@@ -155,7 +164,7 @@
   document.getElementById('dbTableBody').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-act]');
     if (!btn) return;
-   var row = dbState.transactions[Number(btn.dataset.idx)];
+    var row = dbState.transactions[Number(btn.dataset.idx)];
     if (!row) return;
     if (btn.dataset.act === 'menu') {
       var items = [{ action: 'view', label: 'View' }];
@@ -173,20 +182,49 @@
     dbOpenView_(row);
   });
 
-  /**
-   * Deletes straight from the Day Book. deleteDayBookEntry dispatches to
-   * the owning module, so this is the same operation - and the same
-   * permission and day-window check - as deleting from the source page.
-   * None of the reversal logic is duplicated here.
-   */
   function dbDelete_(row) {
     if (row.module === 'Sales Return') {
       goToPage('returnHistory');
-      rhLoad().then(function(){
+      rhLoad().then(function () {
         rhDeleteById_(row.sourceId);
       });
       return;
     }
+    var summaryHtml = '<p><b>' + escapeHtml(row.transactionType || row.module) + '</b>' +
+      (row.party ? ' &mdash; ' + escapeHtml(row.party) : '') + '<br>' +
+      escapeHtml(row.date || '') + ' &middot; ' + escapeHtml(row.description || formatMoney(Math.abs(row.amount || 0))) + '</p>';
+
+    if (row.deleteModule === 'milk purchase') {
+      confirmDelete({
+        title: 'Delete Milk Purchase ' + (row.referenceNo || ''),
+        summary: summaryHtml,
+        fn: 'deleteMilkPurchase',
+        args: [row.deleteId],
+        reloadPages: ['daybook', 'sweetFactory']
+      });
+      return;
+    }
+    if (row.deleteModule === 'factory dispatch') {
+      confirmDelete({
+        title: 'Reverse Factory Dispatch ' + (row.referenceNo || ''),
+        summary: summaryHtml,
+        fn: 'deleteFactoryDispatch',
+        args: [row.deleteId],
+        reloadPages: ['daybook', 'sweetFactory']
+      });
+      return;
+    }
+    if (row.deleteModule === 'factory damage' || row.deleteModule === 'shop damage') {
+      confirmDelete({
+        title: 'Reverse ' + row.module + ' ' + (row.referenceNo || ''),
+        summary: summaryHtml,
+        fn: 'deleteDamageLog',
+        args: [row.deleteId],
+        reloadPages: ['daybook', 'sweetFactory']
+      });
+      return;
+    }
+
     confirmDelete({
       title: 'Delete ' + row.module + ' ' + (row.referenceNo || ''),
       summary: '<p><b>' + escapeHtml(row.transactionType || row.module) + '</b>' +
@@ -294,6 +332,19 @@
         document.querySelector('#page-purchase .tab-btn[data-tab="purReturn"]').click();
         prtOpenDetailById_(row.sourceId);
         break;
+      case 'Milk Purchase':
+        goToPage('sweetFactory');
+        if (typeof sfSwitchTab_ === 'function') sfSwitchTab_('sfOverview');
+        break;
+      case 'Factory Dispatch':
+        goToPage('sweetFactory');
+        if (typeof sfSwitchTab_ === 'function') sfSwitchTab_('sfDispatch');
+        break;
+      case 'Factory Damage':
+      case 'Shop Damage':
+        goToPage('sweetFactory');
+        if (typeof sfSwitchTab_ === 'function') sfSwitchTab_('sfDamage');
+        break;
       case 'Customer Payment':
         goToPage('customers'); custOpenDetail_(row.sourceId); break;
       case 'Supplier Payment':
@@ -305,6 +356,9 @@
       case 'Finance':
         goToPage('financeLedger');
         finLedOpenViewById_(row.sourceId);
+        break;
+      default:
+        if (row.openPage) goToPage(row.openPage);
         break;
     }
   }
@@ -331,5 +385,8 @@
       origGoToPage(key);
       if (key === 'daybook' && !dbState._loaded) { dbState._loaded = true; dbLoad(); }
     };
+    if (typeof registerPageReload === 'function') {
+      registerPageReload('daybook', dbFetch);
+    }
   });
 </script>

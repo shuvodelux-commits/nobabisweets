@@ -5,60 +5,31 @@
  * records, from every module, in one chronological feed - cash and bank
  * alike.
  *
- * Still read-only. Nothing in this file writes business data. Open
- * Original, Edit and Delete all route back into the owning module's own
- * functions, so there remains exactly one piece of code that knows how
- * to change a sale, a purchase or an expense. That is what makes a
- * delete performed from this screen recalculate stock, ledgers and
- * balances identically to one performed from the source page.
- *
- * SOURCES AGGREGATED
- *   Sales, Sales Returns, Purchases, Purchase Returns, Expenses,
- *   Customer Payments, Supplier Payments, Bank deposits / withdrawals /
- *   charges / interest / bounced cheques / opening balances, Bank
- *   Transfers, and Stock Adjustments.
- *
- * CASH AND BANK. The old version tracked cashIn/cashOut only, so a
- * bank-paid invoice appeared with zero value and bank activity was
- * invisible. Every row now carries cashIn/cashOut AND bankIn/bankOut,
- * plus a signed `amount` for display. The running balance still follows
- * the cash drawer, because that is the figure that gets counted at
- * close of day; bank balances live in the Bank Ledger where they can be
- * shown per account.
- *
- * THE DOUBLE-COUNTING RULE. A bank-paid sale writes a SALES row and a
- * BANK_BOOK row. Listing both would show the same money twice. So bank
- * entries whose Reference belongs to a document already listed here are
- * skipped, and only standalone bank activity is emitted as its own row.
- * ownedReferences_ below is what enforces that.
- *
- * DELETED ROWS. Soft-deleted records drop out for everyone except an
- * Administrator, who can pass includeDeleted to see them marked
- * 'Deleted' with who removed them and why.
- *
- * ADDING A FUTURE TRANSACTION TYPE. Push another dayBookRow_ into rows[]
- * with a sourceModule the dispatcher understands. Nothing else changes.
+ * Extended for Nobabi Sweets ERP:
+ *   - Milk Purchase (FACTORY_MILK_PURCHASES) — Cash/Bank/Due milk buying
+ *   - Factory Dispatch (FACTORY_DISPATCHES) — Factory -> Shop transfers
+ *   - Factory Damage & Shop Damage (DAMAGE_LOGS) — suppresses linked
+ *     DMG-* write-off rows in EXPENSES so damages never double-appear.
  * ---------------------------------------------------------------------
  */
 
 const DAY_BOOK_MODULES = [
   'Sales', 'Sales Return', 'Purchase', 'Purchase Return',
+  'Milk Purchase', 'Factory Dispatch', 'Factory Damage', 'Shop Damage',
   'Customer Payment', 'Customer Advance Refund', 'Supplier Payment',
   'Vendor Payment', 'Vendor Receipt', 'Expense', 'Finance',
   'Bank', 'Bank Transfer', 'Stock Adjustment'
 ];
 
-/**
- * Which module owns each Day Book row, and therefore whose delete
- * function runs. Keys match dayBookRow_'s sourceModule; values are the
- * moduleKey deleteDayBookEntry / requireDeletePermission_ expect.
- * A row whose sourceModule is absent here is not deletable from here.
- */
 const DAY_BOOK_DELETE_MAP = {
   'Sales': 'sales',
   'Sales Return': 'sales return',
   'Purchase': 'purchase',
   'Purchase Return': 'purchase return',
+  'Milk Purchase': 'milk purchase',
+  'Factory Dispatch': 'factory dispatch',
+  'Factory Damage': 'factory damage',
+  'Shop Damage': 'shop damage',
   'Expense': 'expense',
   'Bank': 'bank',
   'Customer Payment': 'customer payment',
@@ -66,15 +37,20 @@ const DAY_BOOK_DELETE_MAP = {
   'Finance': 'finance'
 };
 
-/** Which client page Open Original should jump to for each source module. */
 const DAY_BOOK_OPEN_MAP = {
   'Sales': 'sales',
   'Sales Return': 'returnHistory',
   'Purchase': 'purchase',
   'Purchase Return': 'returns',
+  'Milk Purchase': 'sweetFactory',
+  'Factory Dispatch': 'sweetFactory',
+  'Factory Damage': 'sweetFactory',
+  'Shop Damage': 'sweetFactory',
   'Customer Payment': 'customers',
   'Customer Advance Refund': 'customerLedger',
   'Supplier Payment': 'suppliers',
+  'Vendor Payment': 'vendors',
+  'Vendor Receipt': 'vendors',
   'Expense': 'expenseList',
   'Finance': 'financeLedger',
   'Bank': 'bank',
@@ -106,27 +82,18 @@ function dayBookRow_(o) {
     referenceNo: o.referenceNo || '', module: o.module, transactionType: o.transactionType || '',
     party: o.party || '', description: o.description || '', paymentMethod: o.paymentMethod || '',
     cashIn: cashIn, cashOut: cashOut, bankIn: bankIn, bankOut: bankOut,
-    // Signed headline figure: positive = money in, negative = money out.
     amount: (cashIn + bankIn) - (cashOut + bankOut),
     createdBy: o.createdBy || '', status: o.status || 'Active',
     isDeleted: !!o.isDeleted, deletedBy: o.deletedBy || '', deleteReason: o.deleteReason || '',
     isBackdated: !!o.isBackdated, backdatedDays: o.backdatedDays || 0, backdatedReason: o.backdatedReason || '',
     sourceModule: o.sourceModule, sourceId: o.sourceId,
-    // Open Original: the page to show and the record to focus.
     openPage: DAY_BOOK_OPEN_MAP[o.sourceModule] || '',
     openId: o.openId || o.sourceId || '',
-    // Delete: the module key whose delete function owns this row.
     deleteModule: DAY_BOOK_DELETE_MAP[o.sourceModule] || '',
     deleteId: o.deleteId || o.sourceId || ''
   };
 }
 
-/**
- * Extracts 'HH:mm:ss' straight from the 'yyyy-MM-ddTHH:mm:ss' string
- * getAllRows_ already produces - never re-parses via new Date(), which is
- * exactly the UTC/local day-shift trap this codebase already hit once
- * (see javascript.html's formatInvoiceDate_ comment).
- */
 function dayBookTimeFromTs_(ts) {
   if (!ts) return '';
   const s = String(ts);
@@ -134,30 +101,19 @@ function dayBookTimeFromTs_(ts) {
   return tIdx !== -1 ? s.slice(tIdx + 1) : '';
 }
 
-/**
- * A sale's payment method. Blank means the row predates the Payment
- * Method column, and those were all cash.
- */
 function dayBookSalePaymentMethod_(sale) {
   return sale['Payment Method'] || 'Cash';
 }
 
-/** True when a sale's collected amount really went into the cash drawer. */
 function dayBookIsCashSale_(sale) {
   return dayBookSalePaymentMethod_(sale) === 'Cash';
 }
 
-/** Same inference for a purchase, now that PURCHASES carries a Payment Method. */
 function dayBookPurchasePaymentMethod_(purchase) {
   return purchase['Payment Method'] || 'Cash';
 }
 
-/**
- * Every reference already represented by a document row, so the Bank Book
- * pass can skip its duplicates. Without this a bank-paid invoice would be
- * listed twice and the day's totals would double.
- */
-function ownedReferences_(sales, purchases, expenses, custPayments, supPayments, financeTxns, bankTransfers, vendorTxns) {
+function ownedReferences_(sales, purchases, expenses, custPayments, supPayments, financeTxns, bankTransfers, vendorTxns, milkPurchases) {
   const owned = {};
   sales.forEach(function (s) { owned[s['Invoice ID']] = true; });
   purchases.forEach(function (p) { owned[p['Purchase ID']] = true; });
@@ -167,13 +123,10 @@ function ownedReferences_(sales, purchases, expenses, custPayments, supPayments,
   (financeTxns || []).forEach(function (f) { owned[f['Finance ID']] = true; });
   (bankTransfers || []).forEach(function (t) { owned[t['Transfer ID']] = true; });
   (vendorTxns || []).forEach(function (v) { if (v['Ledger ID']) owned[v['Ledger ID']] = true; });
+  (milkPurchases || []).forEach(function (m) { if (m['Milk Purchase ID']) owned[m['Milk Purchase ID']] = true; });
   return owned;
 }
 
-/**
- * filters = { dateFrom, dateTo, module, query, backdatedOnly,
- *             paymentMethod, includeDeleted } - all optional.
- */
 function getDayBookTransactions(token, filters) {
   try {
     const user = requirePermission_(token, 'daybook', 'view');
@@ -190,9 +143,6 @@ function getDayBookTransactions(token, filters) {
     const sales = allSales.filter(function (r) { return includeDeleted || !isDeleted_(r); });
     assertUniqueSalesInvoiceIds_(sales, 'Day Book', allSales);
 
-    // Day Book is read-only. Cache the normalized result briefly because the
-    // dashboard and transaction centre can request the same window repeatedly.
-    // Permission is checked before this cache is used.
     const generation = (function () {
       try { return CacheService.getScriptCache().get('db:v2:derived:generation:daybook') || '0'; }
       catch (e) { return '0'; }
@@ -203,8 +153,6 @@ function getDayBookTransactions(token, filters) {
       if (cached) return ok_(JSON.parse(cached));
     } catch (e) {}
 
-    // An Administrator asking for deleted rows gets everything; everyone
-    // else only ever sees live records.
     const keep = function (r) { return includeDeleted || !isDeleted_(r); };
 
     const purchases = getAllRows_('PURCHASES').filter(keep);
@@ -214,10 +162,13 @@ function getDayBookTransactions(token, filters) {
     const custAdvanceRefunds = customerLedgerRows.filter(function (l) { return l['Type'] === 'Advance Refund' && keep(l); });
     const supplierLedgerRows = getAllRows_('SUPPLIER_LEDGER');
     const supPayments = supplierLedgerRows.filter(function (l) { return l['Type'] === 'Payment' && keep(l); });
-    // Cash Book remains a supporting source for the running drawer balance.
-    // Session opening/closing reconciliation is intentionally NOT emitted as
-    // Day Book rows; that audit now lives in Cash Reconciliation.
     const cashBookRows = activeRows_('CASH_BOOK');
+
+    const allDamageLogs = getAllRows_('DAMAGE_LOGS');
+    const damageRefSet = {};
+    allDamageLogs.forEach(function (dmg) {
+      if (dmg['Damage ID']) damageRefSet[String(dmg['Damage ID'])] = true;
+    });
 
     const rows = [];
     const del = function (r) {
@@ -311,9 +262,6 @@ function getDayBookTransactions(token, filters) {
     });
 
     // ---------------- Purchase Returns ----------------
-    // No stored Refund Method column - inferred from whether a Supplier
-    // Credit ledger entry exists, since completePurchaseReturn's two paths
-    // are mutually exclusive and one of them always writes that row.
     const purchaseReturnCreditRefs = {};
     supplierLedgerRows.forEach(function (l) {
       if (!isDeleted_(l) && l['Type'] === 'Purchase Return Credit') purchaseReturnCreditRefs[l['Reference']] = true;
@@ -334,6 +282,88 @@ function getDayBookTransactions(token, filters) {
         isDeleted: d.isDeleted, deletedBy: d.deletedBy, deleteReason: d.deleteReason,
         isBackdated: r['Is Backdated'], backdatedDays: Number(r['Backdated Days']) || 0, backdatedReason: r['Backdated Reason'] || '',
         sourceModule: 'Purchase Return', sourceId: r['Return ID'], openId: r['Purchase ID']
+      }));
+    });
+
+    // ---------------- Nobabi Sweets: Factory Milk Purchases ----------------
+    const milkPurchases = getAllRows_('FACTORY_MILK_PURCHASES').filter(keep);
+    milkPurchases.forEach(function (m) {
+      const method = m['Payment Method'] || (Number(m['Paid Amount']) > 0 ? 'Cash' : 'Due');
+      const paid = Number(m['Paid Amount']) || 0;
+      const total = Number(m['Total Amount']) || 0;
+      const side = m['Side'] || 'Sweets';
+      const d = del(m);
+      const desc = side + ' Milk: ' + (Number(m['Mon Qty']) || 0) + ' Mon (' + (Number(m['Milk Kg']) || 0) + ' kg @ ' +
+        (Number(m['Rate Per Kg']) || 0) + ' = ' + total + ')' + (m['Notes'] ? ' — ' + m['Notes'] : '');
+      rows.push(dayBookRow_({
+        ts: m['Created At'] || m['Date'],
+        date: safeDateOnly_(m['Date']),
+        referenceNo: m['Milk Purchase ID'],
+        module: 'Milk Purchase',
+        transactionType: side + ' Milk (' + (m['Payment Status'] || 'Paid') + ')',
+        party: m['Supplier Name'] || 'Cash Milk Purchase',
+        description: desc,
+        paymentMethod: method,
+        cashOut: (!d.isDeleted && method === 'Cash') ? paid : 0,
+        bankOut: (!d.isDeleted && isBankLikePaymentMethod_(method)) ? paid : 0,
+        createdBy: m['Created By'] || '',
+        status: d.isDeleted ? 'Deleted' : (m['Batch Status'] === 'Full_Damage' ? 'Full_Damage' : (m['Payment Status'] || 'Active')),
+        isDeleted: d.isDeleted, deletedBy: d.deletedBy, deleteReason: d.deleteReason,
+        isBackdated: m['Is Backdated'], backdatedDays: Number(m['Backdated Days']) || 0, backdatedReason: m['Backdated Reason'] || '',
+        sourceModule: 'Milk Purchase', sourceId: m['Milk Purchase ID']
+      }));
+    });
+
+    // ---------------- Nobabi Sweets: Factory -> Shop Dispatches ----------------
+    getAllRows_('FACTORY_DISPATCHES').filter(keep).forEach(function (r) {
+      const d = del(r);
+      const side = r['Side'] || 'Sweets';
+      const qty = Number(r['Quantity']) || 0;
+      const unit = r['Unit'] || (side === 'Doi' ? 'pcs' : 'kg');
+      const totalCost = Number(r['Total Cost']) || 0;
+      const desc = (r['Item Name'] || '') + ' — ' + qty + ' ' + unit + ' (Cost ' + totalCost + ')' +
+        (r['Batch ID'] ? ' [' + r['Batch ID'] + ']' : '') +
+        (r['Notes'] ? ' — ' + r['Notes'] : '');
+      rows.push(dayBookRow_({
+        ts: r['Created At'] || r['Date'],
+        date: safeDateOnly_(r['Date']),
+        referenceNo: r['Dispatch ID'],
+        module: 'Factory Dispatch',
+        transactionType: side + ' Dispatch to Shop',
+        party: 'Factory → Shop',
+        description: desc,
+        paymentMethod: 'Stock Transfer',
+        createdBy: r['Created By'] || '',
+        status: d.isDeleted ? 'Deleted' : 'Dispatched',
+        isDeleted: d.isDeleted, deletedBy: d.deletedBy, deleteReason: d.deleteReason,
+        sourceModule: 'Factory Dispatch', sourceId: r['Dispatch ID']
+      }));
+    });
+
+    // ---------------- Nobabi Sweets: Factory & Shop Damage ----------------
+    allDamageLogs.filter(keep).forEach(function (dmg) {
+      const d = del(dmg);
+      const loc = dmg['Location'] === 'Shop' ? 'Shop' : 'Factory';
+      const mod = loc === 'Shop' ? 'Shop Damage' : 'Factory Damage';
+      const side = dmg['Side'] || 'Sweets';
+      const qty = Number(dmg['Quantity']) || 0;
+      const unit = dmg['Unit'] || (side === 'Doi' ? 'pcs' : 'kg');
+      const loss = Number(dmg['Loss Amount']) || 0;
+      const desc = (dmg['Item Name'] || '') + ' — ' + qty + ' ' + unit + ' (Loss ' + loss + ')' +
+        (dmg['Reason'] ? ' — ' + dmg['Reason'] : '');
+      rows.push(dayBookRow_({
+        ts: dmg['Created At'] || dmg['Date'],
+        date: safeDateOnly_(dmg['Date']),
+        referenceNo: dmg['Damage ID'],
+        module: mod,
+        transactionType: loc + ' ' + side + ' Damage (' + (dmg['Damage Stage'] || '') + ')',
+        party: loc === 'Shop' ? 'Nobabi Shop' : 'Nobabi Factory',
+        description: desc,
+        paymentMethod: loc === 'Shop' ? 'Inventory Write-Off' : 'Factory Write-Off',
+        createdBy: dmg['Created By'] || '',
+        status: d.isDeleted ? 'Deleted' : 'Damaged',
+        isDeleted: d.isDeleted, deletedBy: d.deletedBy, deleteReason: d.deleteReason,
+        sourceModule: mod, sourceId: dmg['Damage ID']
       }));
     });
 
@@ -403,7 +433,10 @@ function getDayBookTransactions(token, filters) {
     });
 
     // ---------------- Expenses ----------------
+    // Internal damage write-off expenses are already emitted above under
+    // 'Factory Damage' / 'Shop Damage' so skip them here to prevent duplicates.
     expenses.forEach(function (e) {
+      if (damageRefSet[String(e['Reference No'] || '')]) return;
       const cancelled = e['Status'] === 'Cancelled';
       const method = e['Payment Method'] || 'Cash';
       const amt = Number(e['Amount']) || 0;
@@ -481,11 +514,12 @@ function getDayBookTransactions(token, filters) {
     });
 
     // ---------------- Standalone bank activity ----------------
-    // Deposits, withdrawals, charges, interest, bounced cheques, opening
-    // balances - anything in the Bank Book that no document above already
-    // accounts for. Reversed entries are shown as Deleted, never counted.
     const bankTransfers = getAllRows_('BANK_TRANSFERS').filter(keep);
-    const owned = ownedReferences_(sales, purchases, expenses, custPayments.concat(custAdvanceRefunds), supPayments, financeTxns, bankTransfers, vendorLedgerRows);
+    const owned = ownedReferences_(
+      sales, purchases, expenses,
+      custPayments.concat(custAdvanceRefunds), supPayments,
+      financeTxns, bankTransfers, vendorLedgerRows, milkPurchases
+    );
     const bankBookRows = getAllRows_('BANK_BOOK');
     const bankReversalTargets = {};
     bankBookRows.forEach(function (b) {
@@ -493,14 +527,13 @@ function getDayBookTransactions(token, filters) {
     });
     bankBookRows.forEach(function (b) {
       const ref = String(b['Reference'] || '');
-      if (ref && owned[ref]) return;                       // already listed by its document
+      if (ref && owned[ref]) return;
       const manuallyReversed = b['Status'] === 'Reversed' && bankReversalTargets[String(b['Entry ID'] || '')];
       const deleteVoided = b['Status'] === 'Reversed' && !manuallyReversed;
       if (deleteVoided && !includeDeleted) return;
       const debit = Number(b['Debit']) || 0;
       const credit = Number(b['Credit']) || 0;
       const entryType = b['Type'] || 'Bank Entry';
-      // Cash Deposit moves cash OUT of drawer into bank; Cash Withdrawal moves cash IN to drawer from bank.
       const cashOutContra = (!deleteVoided && entryType === 'Cash Deposit') ? credit : 0;
       const cashInContra = (!deleteVoided && entryType === 'Cash Withdrawal') ? debit : 0;
       rows.push(dayBookRow_({
@@ -522,9 +555,6 @@ function getDayBookTransactions(token, filters) {
     });
 
     // ---------------- Bank transfers ----------------
-    // One physical movement between two accounts. Shown as a single row so
-    // the feed reads the way the owner thinks about it, with net zero
-    // effect on the business - it is neither income nor expense.
     bankTransfers.forEach(function (t) {
       rows.push(dayBookRow_({
         ts: t['Created At'] || t['Date'], date: safeDateOnly_(t['Date']),
@@ -539,8 +569,6 @@ function getDayBookTransactions(token, filters) {
     });
 
     // ---------------- Stock adjustments ----------------
-    // No money moves, but it is a business transaction the owner needs to
-    // see next to everything else - which is the whole point of this page.
     getAllRows_('STOCK_MOVEMENT').filter(function (m) {
       return String(m['Type'] || '').indexOf('Adjust') !== -1;
     }).forEach(function (m) {
@@ -557,17 +585,10 @@ function getDayBookTransactions(token, filters) {
       }));
     });
 
-    // ---- Running drawer balance: use Cash Book movements, not inferred UI amounts. ----
-    // Cash Book's Date is a *business date*, often stored as YYYY-MM-DD
-    // (or midnight after Sheets date serialization). It is NOT the posting
-    // time. Treating it as a timestamp applied every day's cash movements
-    // before the first transaction, producing the same balance on each row.
+    // ---- Running drawer balance from Cash Book ----
     rows.forEach(function (row) { row.ts = String(row.ts || ''); });
     rows.sort(function (a, b) { return a.ts.localeCompare(b.ts); });
 
-    // For old Cash Book rows without Created At, the owning document provides
-    // the best known timestamp. In one-second ties, attach the movement to
-    // its own transaction rather than applying it to all rows at that second.
     const cashSources = {};
     rows.forEach(function (row, index) {
       if (row.referenceNo && row.ts && (row.cashIn || row.cashOut) && !row.isDeleted) {
@@ -580,9 +601,6 @@ function getDayBookTransactions(token, filters) {
       const postedAt = String(c['Created At'] || '');
       const businessDate = String(c['Date'] || '');
       const dateOnly = /^\d{4}-\d{2}-\d{2}(?:T00:00:00)?$/.test(businessDate);
-      // A new entry normally posts seconds after the parent row is written.
-      // Group that same operation with its source; later correction entries
-      // retain their own posting time instead of changing historical order.
       const nearSource = !!(postedAt && source &&
         Math.abs(new Date(postedAt).getTime() - new Date(source.ts).getTime()) <= 30000);
       const ts = nearSource ? source.ts : (postedAt || (dateOnly && source ? source.ts : businessDate));
@@ -622,8 +640,6 @@ function getDayBookTransactions(token, filters) {
 
     filtered.sort(function (a, b) { return b.ts.localeCompare(a.ts); });
 
-    // Totals for the filtered window, so the page can show a summary bar
-    // that always matches the rows actually on screen.
     const totals = { cashIn: 0, cashOut: 0, bankIn: 0, bankOut: 0 };
     filtered.forEach(function (r) {
       if (r.isDeleted) return;
