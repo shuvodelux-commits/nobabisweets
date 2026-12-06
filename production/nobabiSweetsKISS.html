@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nobabi Sweets (নবাবী সুইটস) — KISS Factory & Shop</title>
+  <style>
+    :root {
+      --rose-deep: #b51248;
+      --rose-primary: #e11d48;
+      --pink-vivid: #ec4899;
+      --pink-blush: #fff1f5;
+      --pink-soft: #ffe4ec;
+      --rose-border: #fbcfe8;
+      --ink-dark: #2a0a16;
+      --ink-muted: #6b3a4c;
+      --surface: #ffffff;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: linear-gradient(160deg, var(--pink-blush) 0%, #fff7f9 55%, var(--pink-soft) 100%);
+      color: var(--ink-dark);
+      padding: 20px;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(120deg, var(--rose-deep) 0%, var(--rose-primary) 55%, var(--pink-vivid) 100%);
+      color: #fff;
+      padding: 20px 24px;
+      border-radius: 16px;
+      box-shadow: 0 10px 28px rgba(225, 29, 72, 0.22);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .hero h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.2px; }
+    .hero p { margin: 4px 0 0; opacity: 0.94; font-size: 0.92rem; }
+    .pill {
+      background: rgba(255, 255, 255, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin: 18px 0;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--rose-border);
+      border-left: 5px solid var(--rose-primary);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 4px 14px rgba(181, 18, 72, 0.06);
+    }
+    .kpi .label { font-size: 0.78rem; color: var(--ink-muted); font-weight: 600; }
+    .kpi .val { font-size: 1.45rem; font-weight: 800; color: var(--rose-deep); margin-top: 4px; }
+    .kpi .sub { font-size: 0.78rem; color: var(--ink-muted); margin-top: 2px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab-btn {
+      border: 1.5px solid var(--rose-primary);
+      background: #fff;
+      color: var(--rose-deep);
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, var(--rose-primary), var(--pink-vivid));
+      color: #fff;
+      border-color: transparent;
+    }
+    .panel {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--rose-border);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 6px 20px rgba(225, 29, 72, 0.07);
+    }
+    .panel.active { display: block; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    label { display: block; font-size: 0.8rem; font-weight: 700; color: var(--ink-dark); margin-bottom: 4px; }
+    input, select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #f4a8c2;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      background: #fffafb;
+    }
+    .btn-rose {
+      background: linear-gradient(135deg, var(--rose-deep), var(--rose-primary));
+      color: #fff;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 9px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-sm {
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--rose-primary);
+      background: var(--pink-blush);
+      color: var(--rose-deep);
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.78rem;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.86rem; }
+    th {
+      background: var(--pink-soft);
+      color: var(--rose-deep);
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 2px solid #f4a8c2;
+    }
+    td { padding: 8px 10px; border-bottom: 1px solid #fce7f3; }
+    .badge-factory { background: #ffe4ec; color: #9f1239; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 0.75rem; }
+    .badge-shop { background: #fce7f3; color: #be185d; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <h1>Nobabi Sweets — নবাবী সুইটস (KISS Factory & Shop)</h1>
+        <p>Separate Sweets Milk (Mon × 40 = Kg, Chhana, Misti) & Doi Milk (2 kg, 1 kg, Sara, Bati, Tok, Shahi) • Factory Stock vs. Shop Dispatch</p>
+      </div>
+      <span class="pill">Pink & Crimson Sweetshop Theme</span>
+    </div>
+
+    <div class="grid-4" id="kpiGrid">
+      <div class="kpi">
+        <div class="label">Sweets Milk & Chhana (মিষ্টির দুধ ও ছানা)</div>
+        <div class="val" id="kpiSweetMilk">0 kg</div>
+        <div class="sub" id="kpiSweetSub">0 Mon • Chhana: 0 kg • Made: 0 kg</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Sweets Factory vs Shop (মিষ্টি কারখানা / দোকান)</div>
+        <div class="val" id="kpiSweetStock">0 / 0 kg</div>
+        <div class="sub">Factory Stock / Dispatched Shop Stock</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Doi Milk & Pots (দইয়ের দুধ ও হাড়ি)</div>
+        <div class="val" id="kpiDoiMilk">0 kg</div>
+        <div class="sub" id="kpiDoiSub">0 Mon • Pots Made: 0 pcs</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Doi Factory vs Shop (দই কারখানা / দোকান)</div>
+        <div class="val" id="kpiDoiStock">0 / 0 pcs</div>
+        <div class="sub">Factory Pots / Dispatched Ready for Sale</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('sweets', this)">1. Sweets Milk, Chhana & Misti (মিষ্টি)</button>
+      <button class="tab-btn" onclick="switchTab('doi', this)">2. Doi Milk & Karigor Pots (দই)</button>
+      <button class="tab-btn" onclick="switchTab('dispatch', this)">3. Factory -> Shop Dispatch (ডিসপাস)</button>
+    </div>
+
+    <div class="panel active" id="panel-sweets">
+      <div class="form-grid">
+        <div><label>Date (তারিখ)</label><input type="date" id="sm_date" /></div>
+        <div><label>Mon (মণ — ×40 = Kg)</label><input type="number" step="0.01" id="sm_mon" oninput="syncSweetKg()" placeholder="e.g. 4" /></div>
+        <div><label>Milk Kg (দুধ কেজি)</label><input type="number" step="0.01" id="sm_kg" placeholder="160" /></div>
+        <div><label>Rate / Kg (দর ৳)</label><input type="number" step="0.01" id="sm_rate" placeholder="0" /></div>
+        <div><label>Chhana Made Kg (ছানা কেজি)</label><input type="number" step="0.01" id="sm_chhana" placeholder="0" /></div>
+        <div><label>Sweet / Sandesh Name (মিষ্টি/সন্দেশ)</label><input type="text" id="sm_name" placeholder="Rosogolla / Sandesh" /></div>
+        <div><label>Misti Made Kg (তৈরি মিষ্টি কেজি)</label><input type="number" step="0.01" id="sm_made" placeholder="0" /></div>
+        <div><label>Notes (নোট)</label><input type="text" id="sm_notes" placeholder="Optional" /></div>
+      </div>
+      <button class="btn-rose" onclick="submitSweet()">Save Sweets Entry (সংরক্ষণ করুন)</button>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th><th>Mon / Milk Kg</th><th>Chhana Kg</th><th>Sweet Item</th>
+            <th>Made Kg</th><th>Factory Stock</th><th>Shop Stock</th><th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="sweetTbody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel" id="panel-doi">
+      <div class="form-grid">
+        <div><label>Date (তারিখ)</label><input type="date" id="dp_date" /></div>
+        <div>
+          <label>Shift (শিফট)</label>
+          <select id="dp_shift">
+            <option value="Evening (সন্ধ্যা)">Evening (সন্ধ্যা)</option>
+            <option value="Night (রাত)">Night (রাত)</option>
+          </select>
+        </div>
+        <div><label>Mon (মণ — ×40 = Kg)</label><input type="number" step="0.01" id="dp_mon" oninput="syncDoiKg()" placeholder="e.g. 2" /></div>
+        <div><label>Doi Milk Kg (দইয়ের দুধ কেজি)</label><input type="number" step="0.01" id="dp_kg" placeholder="80" /></div>
+        <div><label>Rate / Kg (দর ৳)</label><input type="number" step="0.01" id="dp_rate" placeholder="0" /></div>
+        <div>
+          <label>Doi Pot Type (দইয়ের হাড়ি)</label>
+          <select id="dp_type">
+            <option value="2 kg Doi (২ কেজি দই)">2 kg Doi (২ কেজি দই)</option>
+            <option value="1 kg Doi (১ কেজি দই)">1 kg Doi (১ কেজি দই)</option>
+            <option value="Sara Doi (সারা দই)">Sara Doi (সারা দই)</option>
+            <option value="Bati Doi (বাটি দই)">Bati Doi (বাটি দই)</option>
+            <option value="Tok Doi (টক দই)">Tok Doi (টক দই)</option>
+            <option value="Shahi Doi (শাহী দই)">Shahi Doi (শাহী দই)</option>
+          </select>
+        </div>
+        <div><label>Pots Filled by Karigor (হাড়ি সংখ্যা)</label><input type="number" step="1" id="dp_pots" placeholder="0" /></div>
+        <div><label>Karigor Name (কারিগর)</label><input type="text" id="dp_karigor" placeholder="Karigor name" /></div>
+      </div>
+      <button class="btn-rose" onclick="submitDoi()">Save Doi Entry (দই এন্ট্রি দিন)</button>
+      <table>
+        <thead>
+          <tr>
+            <th>Date / Shift</th><th>Mon / Milk Kg</th><th>Doi Type</th><th>Karigor</th>
+            <th>Pots Made</th><th>Factory Stock</th><th>Shop Stock</th><th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="doiTbody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel" id="panel-dispatch">
+      <div class="form-grid">
+        <div><label>Date (তারিখ)</label><input type="date" id="ds_date" /></div>
+        <div>
+          <label>Side (সেকশন)</label>
+          <select id="ds_side" onchange="toggleDispatchUnit()">
+            <option value="Sweets">Sweets (মিষ্টি - Kg)</option>
+            <option value="Doi">Doi (দই - Pots/Pcs)</option>
+          </select>
+        </div>
+        <div><label>Item / Doi Type (আইটেম / দই)</label><input type="text" id="ds_item" placeholder="Sweet name or exact Doi type" /></div>
+        <div><label id="ds_qty_label">Dispatch Qty (Kg)</label><input type="number" step="0.01" id="ds_qty" placeholder="0" /></div>
+        <div><label>Notes (নোট)</label><input type="text" id="ds_notes" placeholder="Ready for shop sale" /></div>
+      </div>
+      <button class="btn-rose" onclick="submitDispatch()">Dispatch to Shop (দোকানে ডিসপাস)</button>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Side</th><th>Item</th><th>Qty / Unit</th><th>Status</th><th>Action</th></tr>
+        </thead>
+        <tbody id="dispatchTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    var STATE = { sweetLogs: [], doiLogs: [], dispatches: [] };
+
+    function setTodayInputs() {
+      var today = new Date().toISOString().slice(0, 10);
+      ['sm_date', 'dp_date', 'ds_date'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el && !el.value) el.value = today;
+      });
+    }
+
+    function syncSweetKg() {
+      var m = parseFloat(document.getElementById('sm_mon').value) || 0;
+      document.getElementById('sm_kg').value = (m * 40).toFixed(2);
+    }
+
+    function syncDoiKg() {
+      var m = parseFloat(document.getElementById('dp_mon').value) || 0;
+      document.getElementById('dp_kg').value = (m * 40).toFixed(2);
+    }
+
+    function toggleDispatchUnit() {
+      var side = document.getElementById('ds_side').value;
+      document.getElementById('ds_qty_label').textContent = side === 'Doi' ? 'Dispatch Pots (Pcs)' : 'Dispatch Qty (Kg)';
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+      document.querySelectorAll('.panel').forEach(function (p) { p.classList.remove('active'); });
+      if (btn) btn.classList.add('active');
+      document.getElementById('panel-' + name).classList.add('active');
+    }
+
+    function renderAll(data) {
+      STATE = data || STATE;
+      var s = STATE.summary || {};
+      document.getElementById('kpiSweetMilk').textContent = (s.sweetMilkKg || 0) + ' kg';
+      document.getElementById('kpiSweetSub').textContent =
+        (s.sweetMilkMon || 0).toFixed(2) + ' Mon • Chhana: ' + (s.chhanaKg || 0) + ' kg • Made: ' + (s.sweetMadeKg || 0) + ' kg';
+      document.getElementById('kpiSweetStock').textContent =
+        (s.sweetFactoryStockKg || 0) + ' / ' + (s.sweetShopStockKg || 0) + ' kg';
+      document.getElementById('kpiDoiMilk').textContent = (s.doiMilkKg || 0) + ' kg';
+      document.getElementById('kpiDoiSub').textContent =
+        (s.doiMilkMon || 0).toFixed(2) + ' Mon • Pots Made: ' + (s.doiPotsMade || 0) + ' pcs';
+      document.getElementById('kpiDoiStock').textContent =
+        (s.doiFactoryStockPcs || 0) + ' / ' + (s.doiShopStockPcs || 0) + ' pcs';
+
+      document.getElementById('sweetTbody').innerHTML = (STATE.sweetLogs || []).map(function (r) {
+        return '<tr>' +
+          '<td>' + (r.date || '') + '</td>' +
+          '<td>' + (r.mon_qty || 0) + ' Mon (' + (r.milk_kg || 0) + ' kg)</td>' +
+          '<td>' + (r.chhana_kg || 0) + ' kg</td>' +
+          '<td>' + (r.sweet_name || '') + '</td>' +
+          '<td>' + (r.made_kg || 0) + ' kg</td>' +
+          '<td><span class="badge-factory">' + (r.factory_stock_kg || 0) + ' kg</span></td>' +
+          '<td><span class="badge-shop">' + (r.shop_stock_kg || 0) + ' kg</span></td>' +
+          '<td><button class="btn-sm" onclick="delSweet(\'' + r.id + '\')">Delete</button></td>' +
+        '</tr>';
+      }).join('');
+
+      document.getElementById('doiTbody').innerHTML = (STATE.doiLogs || []).map(function (r) {
+        return '<tr>' +
+          '<td>' + (r.date || '') + ' (' + (r.shift || '') + ')</td>' +
+          '<td>' + (r.mon_qty || 0) + ' Mon (' + (r.milk_kg || 0) + ' kg)</td>' +
+          '<td>' + (r.doi_type || '') + '</td>' +
+          '<td>' + (r.karigor_name || '') + '</td>' +
+          '<td>' + (r.pots_made || 0) + '</td>' +
+          '<td><span class="badge-factory">' + (r.factory_stock_pcs || 0) + ' pcs</span></td>' +
+          '<td><span class="badge-shop">' + (r.shop_stock_pcs || 0) + ' pcs</span></td>' +
+          '<td><button class="btn-sm" onclick="delDoi(\'' + r.id + '\')">Delete</button></td>' +
+        '</tr>';
+      }).join('');
+
+      document.getElementById('dispatchTbody').innerHTML = (STATE.dispatches || []).map(function (d) {
+        return '<tr>' +
+          '<td>' + (d.date || '') + '</td>' +
+          '<td>' + (d.side || '') + '</td>' +
+          '<td>' + (d.item_name || '') + '</td>' +
+          '<td>' + (d.qty || 0) + ' ' + (d.unit || '') + '</td>' +
+          '<td>' + (d.status || '') + '</td>' +
+          '<td><button class="btn-sm" onclick="delDispatch(\'' + d.dispatch_id + '\')">Delete</button></td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    function callBackend(fnName, arg, cb) {
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        var runner = google.script.run.withSuccessHandler(cb);
+        if (typeof arg !== 'undefined') runner[fnName](arg);
+        else runner[fnName]();
+      } else {
+        cb(STATE);
+      }
+    }
+
+    function refreshDashboard() {
+      callBackend('getNobabiSweetsDashboard', undefined, renderAll);
+    }
+
+    function submitSweet() {
+      var payload = {
+        date: document.getElementById('sm_date').value,
+        mon_qty: document.getElementById('sm_mon').value,
+        milk_kg: document.getElementById('sm_kg').value,
+        milk_rate: document.getElementById('sm_rate').value,
+        chhana_kg: document.getElementById('sm_chhana').value,
+        sweet_name: document.getElementById('sm_name').value,
+        made_kg: document.getElementById('sm_made').value,
+        notes: document.getElementById('sm_notes').value
+      };
+      callBackend('saveNobabiSweetMilk', payload, refreshDashboard);
+    }
+
+    function submitDoi() {
+      var payload = {
+        date: document.getElementById('dp_date').value,
+        shift: document.getElementById('dp_shift').value,
+        mon_qty: document.getElementById('dp_mon').value,
+        milk_kg: document.getElementById('dp_kg').value,
+        milk_rate: document.getElementById('dp_rate').value,
+        doi_type: document.getElementById('dp_type').value,
+        pots_made: document.getElementById('dp_pots').value,
+        karigor_name: document.getElementById('dp_karigor').value
+      };
+      callBackend('saveNobabiDoiProduction', payload, refreshDashboard);
+    }
+
+    function submitDispatch() {
+      var payload = {
+        date: document.getElementById('ds_date').value,
+        side: document.getElementById('ds_side').value,
+        item_name: document.getElementById('ds_item').value,
+        qty: document.getElementById('ds_qty').value,
+        notes: document.getElementById('ds_notes').value
+      };
+      callBackend('saveNobabiDispatch', payload, refreshDashboard);
+    }
+
+    function delSweet(id) { callBackend('deleteNobabiSweetMilk', id, refreshDashboard); }
+    function delDoi(id) { callBackend('deleteNobabiDoiProduction', id, refreshDashboard); }
+    function delDispatch(id) { callBackend('deleteNobabiDispatch', id, refreshDashboard); }
+
+    setTodayInputs();
+    refreshDashboard();
+  </script>
+</body>
+</html>
