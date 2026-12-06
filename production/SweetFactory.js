@@ -461,14 +461,6 @@ function sfUndoMilkPurchaseFinancials_(row, user, reason, when) {
   }
 }
 
-/**
- * payload = {
- *   side: 'Sweets' | 'Doi',
- *   date, backdatedReason, supplierId,
- *   monQty, milkKg, ratePerKg,
- *   paidAmount, paymentMethod, bankAccountId, notes
- * }
- */
 function createMilkPurchase(token, payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
@@ -744,7 +736,6 @@ function deleteMilkPurchase(token, milkPurchaseId, reason) {
       return fail_('Delete the linked production batch(es) first before deleting this milk purchase.');
     }
 
-    // Reverse any linked raw-milk damage logs & their write-off expenses
     activeRows_('DAMAGE_LOGS').forEach(function (d) {
       if (String(d['Ref ID'] || '') === id && String(d['Damage Stage'] || '') === 'Raw_Milk_Failed') {
         sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
@@ -1230,8 +1221,6 @@ function dispatchFactoryToShop(token, payload) {
     const sellPrice = Number(product['Selling Price']) || roundMoney_(lotUnitCost);
     const dispatchId = generateId_('FACTORY_DISPATCHES');
     const now = new Date();
-    // Batch-linked dispatches transfer value from Factory Inventory -> Shop Inventory (DSP-*).
-    // Ad-hoc dispatches without a batch tag ADJUSTMENT-DSP-* so Balance Sheet stockAdjustments stays balanced.
     const lotSourceId = batchFound ? dispatchId : ('ADJUSTMENT-' + dispatchId);
 
     const lotRes = createInboundLot_(
@@ -1429,7 +1418,6 @@ function recordFactoryDamage(token, payload) {
         'Created At': now
       });
 
-      // Book exact milk write-off loss in P&L so Balance Sheet stays at 0.00
       sfPostLinkedExpense_({
         dateStr: dateStr,
         categoryName: expCat,
@@ -1447,7 +1435,6 @@ function recordFactoryDamage(token, payload) {
       return ok_({ damageId: damageId, qty: qtyKg, lossAmount: lossAmount });
     }
 
-    // Finished Factory Stock Damage (Misti kg or Doi pots pcs)
     const batchId = sanitizeInput_(payload.batchId || payload.refId);
     const sheetKey = side === 'Doi' ? 'FACTORY_DOI_BATCHES' : 'FACTORY_SWEET_BATCHES';
     const stockCol = side === 'Doi' ? 'Factory Stock Pcs' : 'Factory Stock Kg';
@@ -1626,7 +1613,6 @@ function updateDamageLog(token, damageId, payload) {
       'Notes': nextNotes
     });
 
-    // Keep linked expense row date/notes in sync
     getAllRows_('EXPENSES').forEach(function (e) {
       if (!isDeleted_(e) && String(e['Reference No'] || '') === id) {
         updateRowFields_('EXPENSES', e._rowIndex, {
@@ -1681,24 +1667,54 @@ function deleteDamageLog(token, damageId, reason) {
       const slices = sfParseCostLots_(row['Cost Lots']);
       const restoreList = slices.length ? slices : [{ lotId: '', qty: qty, unitCost: Number(row['Unit Cost']) || 0 }];
       const newShopStock = adjustProductStock_(row['Product ID'], qty, row['Item Name'], true);
+      const allLots = getAllRows_('STOCK_LOTS');
+      const lotsById = {};
+      allLots.forEach(function (l) { lotsById[String(l['Lot ID'] || '')] = l; });
+      const hasUnrelatedOversold = function (targetLotId) {
+        return allLots.some(function (l) {
+          return String(l['Product ID'] || '') === String(row['Product ID']) &&
+            String(l['Status'] || '').toLowerCase() !== 'deleted' &&
+            String(l['Lot ID'] || '') !== String(targetLotId || '') &&
+            (Number(l['Remaining Quantity']) || 0) < 0;
+        });
+      };
+
       restoreList.forEach(function (s) {
-        const lotId = createInboundLot_(
-          row['Product ID'],
-          row['Item Name'],
-          id + '-REVERSAL',
-          formatDate_(now),
-          Number(s.unitCost) || 0,
-          Number(s.qty) || 0
-        ).id;
+        const sQty = Number(s.qty) || 0;
+        if (sQty <= 0) return;
+        const origLot = s.lotId ? lotsById[String(s.lotId)] : null;
+        let restoredLotId = '';
+        if (origLot && String(origLot['Status'] || '').toLowerCase() !== 'deleted' && !hasUnrelatedOversold(s.lotId)) {
+          const isOversold = String(origLot['Purchase ID'] || '').toUpperCase() === 'OVERSOLD';
+          const prevRem = Number(origLot['Remaining Quantity']) || 0;
+          const nextRem = prevRem + sQty;
+          const nextStatus = nextRem < 0 ? 'Oversold' : (nextRem === 0 && isOversold ? 'Settled' : 'Active');
+          updateRowFields_('STOCK_LOTS', origLot._rowIndex, {
+            'Remaining Quantity': nextRem,
+            'Status': nextStatus
+          });
+          origLot['Remaining Quantity'] = nextRem;
+          origLot['Status'] = nextStatus;
+          restoredLotId = origLot['Lot ID'];
+        } else {
+          restoredLotId = createInboundLot_(
+            row['Product ID'],
+            row['Item Name'],
+            id + '-REVERSAL',
+            formatDate_(now),
+            Number(s.unitCost) || 0,
+            sQty
+          ).id;
+        }
         logReversalMovement_(
           row['Product ID'],
           row['Item Name'],
           'Shop Damage Reversed',
           id,
-          s.qty,
+          sQty,
           '',
           newShopStock,
-          lotId,
+          restoredLotId,
           cleanReason
         );
       });
@@ -1813,7 +1829,6 @@ function getSweetFactoryBootstrap(token, filters) {
       else summary.shopDamageLoss = roundMoney_(summary.shopDamageLoss + loss);
     });
 
-    // Live active options for forms (regardless of date filter so prior-day factory stock can always be dispatched/damaged)
     const openMilkPurchases = allMilks.filter(function (m) { return (Number(m['Remaining Kg']) || 0) > 0.0001; }).reverse();
     const openSweetBatches = allSweets.filter(function (b) { return (Number(b['Factory Stock Kg']) || 0) > 0.0001; }).reverse();
     const openDoiBatches = allDois.filter(function (b) { return (Number(b['Factory Stock Pcs']) || 0) > 0.0001; }).reverse();
