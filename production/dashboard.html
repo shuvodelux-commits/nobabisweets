@@ -16,40 +16,40 @@
 <!-- Nobabi Sweets Factory & Damage Daily KPI Section -->
 <div class="dash-factory-head">
   <div>
-    <h3 style="margin:0; font-size:15px; color:var(--color-primary-dark);">Nobabi Sweets Factory Today <span class="bn-hint" style="display:inline;">— আজকের মিষ্টি ও দই কারখানা</span></h3>
+    <h3 style="margin:0; font-size:14px; font-weight:600; color:var(--color-text);">Nobabi Sweets Factory Today <span class="bn-hint" style="display:inline;">— আজকের মিষ্টি ও দই কারখানা</span></h3>
   </div>
   <button type="button" class="btn btn-primary btn-sm" onclick="goToPage('sweetFactory')">Open Sweet Factory</button>
 </div>
 
 <div class="stat-grid dash-factory-grid">
-  <div class="stat-card dash-sf-card">
+  <div class="stat-card">
     <div class="stat-label">Today Sweets Milk <span class="bn-hint">আজকের মিষ্টির দুধ</span></div>
     <div class="stat-value" id="dashSfSweetMilk">0 kg</div>
     <div class="dash-sf-sub" id="dashSfSweetMilkSub">0 Mon · Chhana: 0 kg · Misti: 0 kg</div>
   </div>
-  <div class="stat-card dash-sf-card">
+  <div class="stat-card">
     <div class="stat-label">Today Doi Milk &amp; Pots <span class="bn-hint">আজকের দইয়ের দুধ ও হাড়ি</span></div>
     <div class="stat-value" id="dashSfDoiMilk">0 kg</div>
     <div class="dash-sf-sub" id="dashSfDoiMilkSub">0 Mon · Pots Made: 0 pcs</div>
   </div>
-  <div class="stat-card dash-sf-card">
+  <div class="stat-card">
     <div class="stat-label">Today Dispatched to Shop <span class="bn-hint">আজ দোকানে ডিসপাস</span></div>
     <div class="stat-value" id="dashSfDispatch">0 kg / 0 pcs</div>
     <div class="dash-sf-sub" id="dashSfFactoryLeft">Factory Stock Left: 0 kg / 0 pcs</div>
   </div>
-  <div class="stat-card dash-sf-card">
+  <div class="stat-card">
     <div class="stat-label">Factory Inventory Value <span class="bn-hint">কারখানার মালের মূল্য</span></div>
     <div class="stat-value" id="dashSfFactoryVal">--</div>
     <div class="dash-sf-sub">Unconsumed Milk + Factory Stock</div>
   </div>
-  <div class="stat-card dash-sf-card" style="border-left:4px solid var(--color-danger);">
+  <div class="stat-card">
     <div class="stat-label">Today Factory Damage <span class="bn-hint">আজ কারখানায় নষ্ট</span></div>
-    <div class="stat-value" id="dashSfFactoryDmg" style="color:var(--color-danger);">--</div>
+    <div class="stat-value" id="dashSfFactoryDmg">--</div>
     <div class="dash-sf-sub" id="dashSfFactoryDmgSub">Milk: 0 kg · Misti: 0 kg · Doi: 0 pcs</div>
   </div>
-  <div class="stat-card dash-sf-card" style="border-left:4px solid var(--color-warning);">
+  <div class="stat-card">
     <div class="stat-label">Today Shop Damage <span class="bn-hint">আজ দোকানে নষ্ট</span></div>
-    <div class="stat-value" id="dashSfShopDmg" style="color:var(--color-danger);">--</div>
+    <div class="stat-value" id="dashSfShopDmg">--</div>
     <div class="dash-sf-sub" id="dashSfShopDmgSub">Sweets: 0 kg · Doi: 0 pcs</div>
   </div>
 </div>
@@ -68,10 +68,9 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    margin: 22px 0 12px;
-  }
-  #page-dashboard .dash-sf-card {
-    border-left: 4px solid var(--color-primary);
+    margin: 24px 0 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-border);
   }
   #page-dashboard .dash-sf-sub {
     font-size: 11px;
@@ -83,16 +82,18 @@
 <script>
   function dashLoad() {
     return serverCall('getDashboardStats', authToken).then(function (d) {
-      var sym = d.currencySymbol;
-      function m(v) { return formatMoneyWith_(v, sym); }
-
+      var sym = d.currencySymbol || '';
+      function m(v) {
+        var n = Number(v) || 0;
+        return sym + n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+      }
       document.getElementById('dashSales').textContent = m(d.todaySalesTotal);
       document.getElementById('dashCollection').textContent = m(d.todayCollectionTotal);
       document.getElementById('dashExpense').textContent = m(d.todayExpenseTotal);
       document.getElementById('dashPurchase').textContent = m(d.todayPurchaseTotal);
-      document.getElementById('dashDue').textContent = m(d.dueReceivable);
+      document.getElementById('dashDue').textContent = m(d.totalCustomerDue);
+      document.getElementById('dashPayable').textContent = m(d.totalSupplierDue);
       document.getElementById('dashBorrowerReceivable').textContent = m(d.borrowerReceivable);
-      document.getElementById('dashPayable').textContent = m(d.supplierPayable);
       document.getElementById('dashOutstandingLoan').textContent = m(d.outstandingLoan);
       document.getElementById('dashCash').textContent = m(d.cashBalance);
       document.getElementById('dashLowStockCount').textContent = Number(d.lowStockCount) || 0;
@@ -124,11 +125,6 @@
       document.getElementById('dashSfShopDmgSub').textContent =
         'Sweets: ' + (sf.todayShopSweetDamagedKg || 0) + ' kg · Doi: ' + (sf.todayShopDoiDamagedPcs || 0) + ' pcs';
     }).catch(function (err) { showToast(err.message, 'error'); });
-  }
-
-  function formatMoneyWith_(amount, symbol) {
-    var n = Number(amount) || 0;
-    return (symbol || '') + n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   }
 
   document.addEventListener('DOMContentLoaded', function () {
