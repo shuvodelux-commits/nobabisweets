@@ -1,5 +1,5 @@
 /**
- * Config.gs
+ * Config.js
  * ---------------------------------------------------------------------
  * Single source of truth for sheet names, column headers, ID prefixes
  * and default settings. Change a sheet name or add a column HERE only —
@@ -9,7 +9,7 @@
  * Nobabi Sweets ERP extension:
  *   - Rebrands default app/shop labels to Nobabi Sweets (নবাবী সুইটস).
  *   - Adds 5 additive sheets for KISS Sweets & Doi Factory operations,
- *     Factory-to-Shop Dispatch, and 4-way Factory/Shop Damage tracking.
+ *     Factory-to-Shop Dispatch, and 4-way Factory/Shop Damage & Rework tracking.
  * ---------------------------------------------------------------------
  */
 
@@ -912,6 +912,15 @@ const CONFIG = {
       "Deleted By",
       "Deleted At",
       "Delete Reason",
+      // Additive Rework support (self-healing via getSheetHeaders_)
+      "Resolution",
+      "Rework Qty",
+      "Rework Output Batch ID",
+      "Rework Output Product ID",
+      "Rework Output Item Name",
+      "Rework Output Qty",
+      "Rework Output Unit",
+      "Rework Recovery Value",
     ],
   },
 
@@ -982,12 +991,12 @@ const CONFIG = {
     "Invoice Terms": "[]",
     "Invoice Payment Terms Days": "0",
     "Invoice Payment Terms Text": "",
-    "Invoice Footer": "\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6 \u2014 \u0986\u09AA\u09A8\u09BE\u09B0 \u0986\u09B8\u09CD\u09A5\u09BE \u0986\u09AE\u09BE\u09A6\u09C7\u09B0 \u0985\u0997\u09CD\u09B0\u09AF\u09BE\u09A4\u09CD\u09B0\u09BE\u09B0 \u09B6\u0995\u09CD\u09A4\u09BF",
+    "Invoice Footer": "\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6 \u2014 \u0986\u09AA\u09A8\u09BE\u09B0 \u0986\u09B8\u09CD\u09A5\u09BE \u0986\u09AE\u09BE\u09A6\u09C7\u09B0 \u0985\u0997\u09CD\u09B0\u09AF\\u09BE\\u09A4\\u09CD\\u09B0\\u09BE\\u09B0 \\u09B6\\u0995\\u09CD\\u09A4\\u09BF",
     "Invoice Proprietor Name": "",
     "Invoice Proprietor Paragraph": "",
     "Invoice Title": "\u099A\u09BE\u09B2\u09BE\u09A8",
     "Invoice Show Bismillah": "true",
-    "Invoice Bismillah Text": "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0647\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0652\u0645\u0670\u0646\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0650\u064A\u0652\u0645\u0650",
+    "Invoice Bismillah Text": "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0647\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0652\u0645\\u0670\\u0646\\u0650 \\u0627\\u0644\\u0631\\u064E\\u0651\\u062D\\u0650\\u064A\\u0652\\u0645\\u0650",
     "Invoice Show Signature": "true",
     "Drive Folder Id": "",
     Timezone: "Asia/Dhaka",

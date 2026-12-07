@@ -1,30 +1,19 @@
 /**
  * SweetFactory.js
  * ---------------------------------------------------------------------
- * Nobabi Sweets (নবাবী সুইটস) — Integrated Factory & Damage Accounting
+ * Nobabi Sweets (নবাবী সুইটস) — Integrated Factory, Dispatch & 4-Way
+ * Damage + Rework Accounting Engine.
  *
- * Double-Entry Asset & Expense Flow (keeps Balance Sheet at 0.00 variance):
- *  1. Milk Purchase (Sweets or Doi, Mon × 40 = Kg):
- *     - Debits Factory Inventory (Asset) — NOT Expense yet!
- *     - Credits Cash / Bank / Supplier Payable.
- *  2. Sweets / Doi Production Batch:
- *     - Transfers Milk Cost from Factory Raw Milk -> Factory Finished Stock.
- *     - Factory Inventory total stays unchanged until dispatched or damaged.
- *  3. Factory -> Shop Dispatch:
- *     - Reduces Factory Finished Stock value and mints a real Shop FIFO lot
- *       via createInboundLot_() at the exact batch cost (settles any oversold
- *       negative shop stock automatically). Total Assets stay unchanged.
- *  4. 4-Way Damage Engine:
- *     - Factory Raw Milk Failed (e.g. 80 kg Doi milk bought, Doi not set):
- *       Reduces Factory Raw Milk value & books 'Factory Damage - Doi' /
- *       'Factory Damage - Sweets' in EXPENSES.
- *     - Factory Finished Damage (Misti kg or Doi pots ruined before dispatch):
- *       Reduces Factory Finished Stock value & books 'Factory Damage - Sweets'
- *       / 'Factory Damage - Doi' in EXPENSES.
- *     - Shop Unsold Damage (Sweets kg or Doi pots unsold/expired in shop):
- *       Consumes exact Shop FIFO lots via planStockConsumption_/applyStockConsumption_
- *       & books 'Shop Damage - Sweets' / 'Shop Damage - Doi' in EXPENSES.
- *  5. Full Edit, Update & Delete Freedom with exact reversals across every sheet.
+ * Rework & Quantity Editing Rules (Phase 8):
+ *  - Every Damage entry can be recorded or edited as:
+ *      1) 'Write_Off' (pure spoilage loss -> books 100% into P&L Damage Expense)
+ *      2) 'Rework' (e.g., unsold Sandesh/Misti or failed Doi milk reworked into
+ *         a new Factory Sweet Batch such as Kalojam / Chhanar Misti; the
+ *         reworked input's cost is capitalized into the new Factory Batch's
+ *         Milk Cost / Factory Inventory, and only unrecovered write-off value
+ *         hits P&L Damage Expense — keeping Balance Sheet at 0.00 variance).
+ *  - updateDamageLog(token, damageId, payload) supports editing Quantity,
+ *    Date, Reason, Notes, and switching between Write_Off <-> Rework cleanly.
  * ---------------------------------------------------------------------
  */
 
@@ -57,6 +46,12 @@ function sfNormalizeSide_(side) {
   if (s === 'doi') return 'Doi';
   if (s === 'sweets' || s === 'sweet' || s === 'misti') return 'Sweets';
   throw new Error('Choose Sweets or Doi side.');
+}
+
+function sfNormalizeResolution_(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'rework') return 'Rework';
+  return 'Write_Off';
 }
 
 function sfEnsureExpenseCategory_(catName, desc) {
@@ -103,10 +98,6 @@ function sfEnsureCategory_(catName) {
   }
 }
 
-/**
- * Seeds the 6 Doi pot products + core Sweets products + Damage expense categories.
- * Safe to re-run: skips any product that already exists by name.
- */
 function seedSweetFactoryMasterData_() {
   sfEnsureCategory_('Sweets');
   sfEnsureCategory_('Doi');
@@ -169,7 +160,6 @@ function seedSweetFactoryMasterData_() {
   return { created: created };
 }
 
-/** Client-callable RPC for seeding default Sweets + 6 Doi products from the UI. */
 function seedSweetFactoryProducts(token) {
   const lock = LockService.getScriptLock();
   lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
@@ -202,7 +192,6 @@ function seedSweetFactoryProductsMenu_() {
   }
 }
 
-/** Finds or creates a Shop Product row for a Sweet or Doi item so dispatch/POS always resolves a valid Product ID. */
 function sfResolveOrCreateProduct_(productId, itemName, side, unit, unitCost) {
   const cleanId = sanitizeInput_(productId);
   const cleanName = sanitizeInput_(itemName);
@@ -246,7 +235,6 @@ function sfResolveOrCreateProduct_(productId, itemName, side, unit, unitCost) {
   return findFirstRow_('PRODUCTS', 'Product ID', newId);
 }
 
-/** Posts an internal damage write-off expense row so P&L and Balance Sheet stay exact. */
 function sfPostLinkedExpense_(opts) {
   const amount = roundMoney_(Number(opts.amount) || 0);
   if (amount <= 0) return '';
@@ -320,13 +308,15 @@ function sfGetMilkPurchaseRemainingValue_(milkPurchaseId, preloaded) {
   doiBatches.forEach(function (b) {
     if (String(b['Milk Purchase ID'] || '') === id) usedCost = roundMoney_(usedCost + (Number(b['Milk Cost']) || 0));
   });
-  let dmgCost = 0;
+  let dmgTotalCost = 0;
   damages.forEach(function (d) {
     if (String(d['Ref ID'] || '') === id && String(d['Damage Stage'] || '') === 'Raw_Milk_Failed') {
-      dmgCost = roundMoney_(dmgCost + (Number(d['Loss Amount']) || 0));
+      // Total milk value removed = Write-Off LossAmount + ReworkRecoveryValue
+      const rowTotalRemoved = roundMoney_((Number(d['Loss Amount']) || 0) + (Number(d['Rework Recovery Value']) || 0));
+      dmgTotalCost = roundMoney_(dmgTotalCost + rowTotalRemoved);
     }
   });
-  return roundMoney_((Number(m['Total Amount']) || 0) - usedCost - dmgCost);
+  return roundMoney_((Number(m['Total Amount']) || 0) - usedCost - dmgTotalCost);
 }
 
 function sfGetBatchRemainingValue_(sheetKey, batchId, preloaded) {
@@ -342,19 +332,16 @@ function sfGetBatchRemainingValue_(sheetKey, batchId, preloaded) {
   dispatches.forEach(function (d) {
     if (String(d['Batch ID'] || '') === id) dispCost = roundMoney_(dispCost + (Number(d['Total Cost']) || 0));
   });
-  let dmgCost = 0;
+  let dmgTotalCost = 0;
   damages.forEach(function (d) {
     if (String(d['Ref ID'] || '') === id && String(d['Damage Stage'] || '') === 'Factory_Finished') {
-      dmgCost = roundMoney_(dmgCost + (Number(d['Loss Amount']) || 0));
+      const rowTotalRemoved = roundMoney_((Number(d['Loss Amount']) || 0) + (Number(d['Rework Recovery Value']) || 0));
+      dmgTotalCost = roundMoney_(dmgTotalCost + rowTotalRemoved);
     }
   });
-  return roundMoney_((Number(b['Milk Cost']) || 0) - dispCost - dmgCost);
+  return roundMoney_((Number(b['Milk Cost']) || 0) - dispCost - dmgTotalCost);
 }
 
-/**
- * Live Factory Asset Valuation = Unconsumed Raw Milk + Undispatched Sweets + Undispatched Doi.
- * Read by Reports.js -> getBalanceSheetReport() so Assets === Liabilities + Equity holds to 0.00.
- */
 function getFactoryInventoryBreakdown_() {
   const milks = activeRows_('FACTORY_MILK_PURCHASES');
   const sweetBatches = activeRows_('FACTORY_SWEET_BATCHES');
@@ -736,11 +723,17 @@ function deleteMilkPurchase(token, milkPurchaseId, reason) {
       return fail_('Delete the linked production batch(es) first before deleting this milk purchase.');
     }
 
-    activeRows_('DAMAGE_LOGS').forEach(function (d) {
-      if (String(d['Ref ID'] || '') === id && String(d['Damage Stage'] || '') === 'Raw_Milk_Failed') {
-        sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
-        markRowDeleted_('DAMAGE_LOGS', d._rowIndex, user, cleanReason, now);
+    const activeDamages = activeRows_('DAMAGE_LOGS').filter(function (d) {
+      return String(d['Ref ID'] || '') === id && String(d['Damage Stage'] || '') === 'Raw_Milk_Failed';
+    });
+    for (let i = 0; i < activeDamages.length; i++) {
+      if (String(activeDamages[i]['Resolution'] || '') === 'Rework') {
+        return fail_('Delete or edit the reworked damage entry (' + activeDamages[i]['Damage ID'] + ') first before deleting this milk purchase.');
       }
+    }
+    activeDamages.forEach(function (d) {
+      sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
+      markRowDeleted_('DAMAGE_LOGS', d._rowIndex, user, cleanReason, now);
     });
 
     sfUndoMilkPurchaseFinancials_(row, user, cleanReason, now);
@@ -769,7 +762,7 @@ function createSweetBatch(token, payload) {
 
     const milkPurchaseId = sanitizeInput_(payload.milkPurchaseId);
     let milkUsedKg = Number(payload.milkUsedKg) || 0;
-    let milkCost = 0;
+    let milkCost = payload.milkCost !== undefined && payload.milkCost !== '' ? roundMoney_(Number(payload.milkCost) || 0) : 0;
 
     if (milkPurchaseId) {
       const mFound = findRow_('FACTORY_MILK_PURCHASES', 'Milk Purchase ID', milkPurchaseId);
@@ -861,7 +854,9 @@ function updateSweetBatch(token, batchId, payload) {
         }
         milkCost = roundMoney_(milkUsedKg * rate);
       }
-    } else {
+    } else if (payload.milkCost !== undefined) {
+      milkCost = roundMoney_(Number(payload.milkCost) || 0);
+    } else if (oldMilkId && !milkPurchaseId) {
       milkCost = 0;
     }
 
@@ -925,11 +920,24 @@ function deleteSweetBatch(token, batchId, reason) {
       return fail_('Delete the linked Shop Dispatch record(s) first before deleting this sweet batch.');
     }
 
-    activeRows_('DAMAGE_LOGS').forEach(function (d) {
-      if (String(d['Ref ID'] || '') === id && String(d['Location']) === 'Factory') {
-        sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
-        markRowDeleted_('DAMAGE_LOGS', d._rowIndex, user, cleanReason, now);
+    const linkedReworkSource = activeRows_('DAMAGE_LOGS').filter(function (d) {
+      return String(d['Rework Output Batch ID'] || '') === id;
+    })[0];
+    if (linkedReworkSource) {
+      return fail_('This batch was created by Rework from damage ' + linkedReworkSource['Damage ID'] + '. Delete or edit that damage entry instead.');
+    }
+
+    const activeDamages = activeRows_('DAMAGE_LOGS').filter(function (d) {
+      return String(d['Ref ID'] || '') === id && String(d['Location']) === 'Factory';
+    });
+    for (let i = 0; i < activeDamages.length; i++) {
+      if (String(activeDamages[i]['Resolution'] || '') === 'Rework') {
+        return fail_('Delete or edit the reworked damage entry (' + activeDamages[i]['Damage ID'] + ') first before deleting this batch.');
       }
+    }
+    activeDamages.forEach(function (d) {
+      sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
+      markRowDeleted_('DAMAGE_LOGS', d._rowIndex, user, cleanReason, now);
     });
 
     markRowDeleted_('FACTORY_SWEET_BATCHES', found.rowIndex, user, cleanReason, now);
@@ -1138,11 +1146,17 @@ function deleteDoiBatch(token, batchId, reason) {
       return fail_('Delete the linked Shop Dispatch record(s) first before deleting this Doi batch.');
     }
 
-    activeRows_('DAMAGE_LOGS').forEach(function (d) {
-      if (String(d['Ref ID'] || '') === id && String(d['Location']) === 'Factory') {
-        sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
-        markRowDeleted_('DAMAGE_LOGS', d._rowIndex, user, cleanReason, now);
+    const activeDamages = activeRows_('DAMAGE_LOGS').filter(function (d) {
+      return String(d['Ref ID'] || '') === id && String(d['Location']) === 'Factory';
+    });
+    for (let i = 0; i < activeDamages.length; i++) {
+      if (String(activeDamages[i]['Resolution'] || '') === 'Rework') {
+        return fail_('Delete or edit the reworked damage entry (' + activeDamages[i]['Damage ID'] + ') first before deleting this batch.');
       }
+    }
+    activeDamages.forEach(function (d) {
+      sfVoidLinkedExpenses_(d['Damage ID'], user, cleanReason, now);
+      markRowDeleted_('DAMAGE_LOGS', d._rowIndex, user, cleanReason, now);
     });
 
     markRowDeleted_('FACTORY_DOI_BATCHES', found.rowIndex, user, cleanReason, now);
@@ -1362,8 +1376,155 @@ function deleteFactoryDispatch(token, dispatchId, reason) {
 }
 
 // =====================================================================
-// 5. 4-WAY DAMAGE ENGINE (Factory Doi/Sweets + Shop Doi/Sweets)
+// 5. 4-WAY DAMAGE + REWORK ENGINE (Factory & Shop, Full Edit & Delete)
 // =====================================================================
+
+/**
+ * Helper: creates the reworked Factory Sweet Batch when resolution === 'Rework'.
+ * Reworked value (`recoveryValue`) transfers from damaged milk/sweets/doi into
+ * Factory Inventory (new Sweet Batch) instead of P&L Expense.
+ */
+function sfCreateReworkOutputBatch_(opts) {
+  const recoveryValue = roundMoney_(Number(opts.recoveryValue) || 0);
+  const outMadeKg = roundMoney_(Number(opts.reworkOutputQty) || 0);
+  if (outMadeKg <= 0) {
+    throw new Error('Enter Rework Output Qty (Kg of reworked sweet/sandesh produced).');
+  }
+  const outName = sanitizeInput_(opts.reworkOutputSweetName) || 'Kalojam (কালোজাম)';
+  const unitCost = outMadeKg > 0 ? roundMoney_(recoveryValue / outMadeKg) : 0;
+  const outProduct = sfResolveOrCreateProduct_(opts.reworkOutputProductId, outName, 'Sweets', 'kg', unitCost);
+  const batchId = generateId_('FACTORY_SWEET_BATCHES');
+
+  appendRow_('FACTORY_SWEET_BATCHES', {
+    'Batch ID': batchId,
+    'Date': opts.dateStr,
+    'Milk Purchase ID': '',
+    'Milk Used Kg': 0,
+    'Milk Cost': recoveryValue,
+    'Chhana Kg': 0,
+    'Product ID': outProduct['Product ID'],
+    'Sweet Name': outProduct['Product Name'],
+    'Made Kg': outMadeKg,
+    'Factory Damage Kg': 0,
+    'Dispatched Kg': 0,
+    'Factory Stock Kg': outMadeKg,
+    'Unit Cost': unitCost,
+    'Karigor Name': sanitizeInput_(opts.karigorName),
+    'Notes': 'Reworked from ' + opts.damageId + (opts.reason ? ' — ' + opts.reason : ''),
+    'Created By': opts.actorStr,
+    'Created At': opts.now
+  });
+
+  return {
+    batchId: batchId,
+    productId: outProduct['Product ID'],
+    itemName: outProduct['Product Name'],
+    outputQty: outMadeKg,
+    outputUnit: 'kg',
+    recoveryValue: recoveryValue,
+    unitCost: unitCost
+  };
+}
+
+/**
+ * Helper: unwinds a damage log's inventory, lot, rework batch, and expense effects
+ * (used by both updateDamageLog and deleteDamageLog).
+ */
+function sfUnwindDamageLogEffects_(row, user, reason, when) {
+  const id = String(row['Damage ID'] || '');
+  const qty = Number(row['Quantity']) || 0;
+  const reworkBatchId = String(row['Rework Output Batch ID'] || '');
+
+  // 1. If this damage produced a Rework Sweet Batch, validate & soft-delete it
+  if (reworkBatchId) {
+    const rwFound = findRow_('FACTORY_SWEET_BATCHES', 'Batch ID', reworkBatchId);
+    if (rwFound && !isDeleted_(rwFound.row)) {
+      const rw = rwFound.row;
+      if ((Number(rw['Dispatched Kg']) || 0) > 0 || (Number(rw['Factory Damage Kg']) || 0) > 0) {
+        throw new Error('Reworked output batch ' + reworkBatchId + ' has already been dispatched or damaged; reverse that first.');
+      }
+      markRowDeleted_('FACTORY_SWEET_BATCHES', rwFound.rowIndex, user, reason, when);
+    }
+  }
+
+  // 2. Void any linked P&L write-off expense
+  sfVoidLinkedExpenses_(id, user, reason, when);
+
+  // 3. Restore source Milk / Factory Batch / Shop FIFO Lots
+  if (row['Location'] === 'Factory') {
+    if (row['Damage Stage'] === 'Raw_Milk_Failed') {
+      // Milk usage will be recomputed by caller after row update/delete
+      return;
+    }
+    const sheetKey = row['Side'] === 'Doi' ? 'FACTORY_DOI_BATCHES' : 'FACTORY_SWEET_BATCHES';
+    const stockCol = row['Side'] === 'Doi' ? 'Factory Stock Pcs' : 'Factory Stock Kg';
+    const dmgCol = row['Side'] === 'Doi' ? 'Factory Damage Pcs' : 'Factory Damage Kg';
+    const bFound = findRow_(sheetKey, 'Batch ID', row['Ref ID']);
+    if (bFound && !isDeleted_(bFound.row)) {
+      updateRowFields_(sheetKey, bFound.rowIndex, {
+        [dmgCol]: roundMoney_(Math.max(0, (Number(bFound.row[dmgCol]) || 0) - qty)),
+        [stockCol]: roundMoney_((Number(bFound.row[stockCol]) || 0) + qty)
+      });
+    }
+    return;
+  }
+
+  // Shop damage unwind: restore exact Shop FIFO lots & Products.Current Stock
+  const slices = sfParseCostLots_(row['Cost Lots']);
+  const restoreList = slices.length ? slices : [{ lotId: '', qty: qty, unitCost: Number(row['Unit Cost']) || 0 }];
+  const newShopStock = adjustProductStock_(row['Product ID'], qty, row['Item Name'], true);
+  const allLots = getAllRows_('STOCK_LOTS');
+  const lotsById = {};
+  allLots.forEach(function (l) { lotsById[String(l['Lot ID'] || '')] = l; });
+  const hasUnrelatedOversold = function (targetLotId) {
+    return allLots.some(function (l) {
+      return String(l['Product ID'] || '') === String(row['Product ID']) &&
+        String(l['Status'] || '').toLowerCase() !== 'deleted' &&
+        String(l['Lot ID'] || '') !== String(targetLotId || '') &&
+        (Number(l['Remaining Quantity']) || 0) < 0;
+    });
+  };
+
+  restoreList.forEach(function (s) {
+    const sQty = Number(s.qty) || 0;
+    if (sQty <= 0) return;
+    const origLot = s.lotId ? lotsById[String(s.lotId)] : null;
+    let restoredLotId = '';
+    if (origLot && String(origLot['Status'] || '').toLowerCase() !== 'deleted' && !hasUnrelatedOversold(s.lotId)) {
+      const isOversold = String(origLot['Purchase ID'] || '').toUpperCase() === 'OVERSOLD';
+      const prevRem = Number(origLot['Remaining Quantity']) || 0;
+      const nextRem = prevRem + sQty;
+      const nextStatus = nextRem < 0 ? 'Oversold' : (nextRem === 0 && isOversold ? 'Settled' : 'Active');
+      updateRowFields_('STOCK_LOTS', origLot._rowIndex, {
+        'Remaining Quantity': nextRem,
+        'Status': nextStatus
+      });
+      origLot['Remaining Quantity'] = nextRem;
+      origLot['Status'] = nextStatus;
+      restoredLotId = origLot['Lot ID'];
+    } else {
+      restoredLotId = createInboundLot_(
+        row['Product ID'],
+        row['Item Name'],
+        id + '-REVERSAL',
+        formatDate_(when),
+        Number(s.unitCost) || 0,
+        sQty
+      ).id;
+    }
+    logReversalMovement_(
+      row['Product ID'],
+      row['Item Name'],
+      'Shop Damage Reversed',
+      id,
+      sQty,
+      '',
+      newShopStock,
+      restoredLotId,
+      reason
+    );
+  });
+}
 
 function recordFactoryDamage(token, payload) {
   const lock = LockService.getScriptLock();
@@ -1374,6 +1535,7 @@ function recordFactoryDamage(token, payload) {
     const side = sfNormalizeSide_(payload.side);
     const dateStr = payload.date ? safeDateOnly_(payload.date) : formatDate_(new Date());
     const stage = sanitizeInput_(payload.damageStage) || 'Raw_Milk_Failed';
+    const resolution = sfNormalizeResolution_(payload.resolution);
     const damageId = generateId_('DAMAGE_LOGS');
     const now = new Date();
     const actorStr = actorName_(actor);
@@ -1393,10 +1555,31 @@ function recordFactoryDamage(token, payload) {
 
       const remVal = sfGetMilkPurchaseRemainingValue_(milkPurchaseId);
       const rate = Number(m['Rate Per Kg']) || 0;
-      const lossAmount = Math.abs(qtyKg - remKg) < 0.0001
+      const totalCostRemoved = Math.abs(qtyKg - remKg) < 0.0001
         ? remVal
         : Math.min(remVal, roundMoney_(qtyKg * rate));
-      const reasonText = sanitizeInput_(payload.reason) || (side === 'Doi' ? 'Doi not set — full milk batch damaged' : 'Sweets milk/chhana spoiled in factory');
+      const reasonText = sanitizeInput_(payload.reason) || (side === 'Doi' ? 'Doi not set — milk batch damaged' : 'Sweets milk/chhana spoiled in factory');
+
+      let reworkInfo = { batchId: '', productId: '', itemName: '', outputQty: 0, outputUnit: '', recoveryValue: 0 };
+      let netLossAmount = totalCostRemoved;
+      let reworkInputQty = 0;
+
+      if (resolution === 'Rework') {
+        reworkInputQty = qtyKg;
+        reworkInfo = sfCreateReworkOutputBatch_({
+          damageId: damageId,
+          dateStr: dateStr,
+          recoveryValue: totalCostRemoved,
+          reworkOutputQty: payload.reworkOutputQty,
+          reworkOutputSweetName: payload.reworkOutputSweetName || payload.reworkItemName,
+          reworkOutputProductId: payload.reworkOutputProductId,
+          karigorName: payload.karigorName,
+          reason: reasonText,
+          actorStr: actorStr,
+          now: now
+        });
+        netLossAmount = 0;
+      }
 
       appendRow_('DAMAGE_LOGS', {
         'Damage ID': damageId,
@@ -1410,31 +1593,49 @@ function recordFactoryDamage(token, payload) {
         'Quantity': qtyKg,
         'Unit': 'kg',
         'Unit Cost': rate,
-        'Loss Amount': lossAmount,
+        'Loss Amount': netLossAmount,
         'Cost Lots': '',
         'Reason': reasonText,
         'Notes': sanitizeInput_(payload.notes),
         'Created By': actorStr,
-        'Created At': now
+        'Created At': now,
+        'Resolution': resolution,
+        'Rework Qty': reworkInputQty,
+        'Rework Output Batch ID': reworkInfo.batchId,
+        'Rework Output Product ID': reworkInfo.productId,
+        'Rework Output Item Name': reworkInfo.itemName,
+        'Rework Output Qty': reworkInfo.outputQty,
+        'Rework Output Unit': reworkInfo.outputUnit,
+        'Rework Recovery Value': reworkInfo.recoveryValue
       });
 
-      sfPostLinkedExpense_({
-        dateStr: dateStr,
-        categoryName: expCat,
-        supplierId: m['Supplier ID'] || '',
-        supplierName: m['Supplier Name'] || 'Nobabi Factory',
-        amount: lossAmount,
-        paymentMethod: 'Factory Write-Off',
-        description: 'Factory Damage (' + side + ' Milk): ' + qtyKg + ' kg — ' + reasonText,
-        referenceId: damageId,
-        notes: sanitizeInput_(payload.notes),
-        actor: actorStr
-      });
+      if (netLossAmount > 0) {
+        sfPostLinkedExpense_({
+          dateStr: dateStr,
+          categoryName: expCat,
+          supplierId: m['Supplier ID'] || '',
+          supplierName: m['Supplier Name'] || 'Nobabi Factory',
+          amount: netLossAmount,
+          paymentMethod: 'Factory Write-Off',
+          description: 'Factory Damage (' + side + ' Milk): ' + qtyKg + ' kg — ' + reasonText,
+          referenceId: damageId,
+          notes: sanitizeInput_(payload.notes),
+          actor: actorStr
+        });
+      }
 
       sfRecalcMilkPurchaseUsage_(milkPurchaseId);
-      return ok_({ damageId: damageId, qty: qtyKg, lossAmount: lossAmount });
+      return ok_({
+        damageId: damageId,
+        qty: qtyKg,
+        lossAmount: netLossAmount,
+        resolution: resolution,
+        reworkBatchId: reworkInfo.batchId,
+        reworkRecoveryValue: reworkInfo.recoveryValue
+      });
     }
 
+    // Finished Factory Stock Damage
     const batchId = sanitizeInput_(payload.batchId || payload.refId);
     const sheetKey = side === 'Doi' ? 'FACTORY_DOI_BATCHES' : 'FACTORY_SWEET_BATCHES';
     const stockCol = side === 'Doi' ? 'Factory Stock Pcs' : 'Factory Stock Kg';
@@ -1451,11 +1652,32 @@ function recordFactoryDamage(token, payload) {
     if (qty > avail + 0.0001) return fail_('Damaged quantity exceeds Factory Stock (' + avail + ' ' + unit + ').');
 
     const remBatchVal = sfGetBatchRemainingValue_(sheetKey, batchId);
-    const lossAmount = Math.abs(qty - avail) < 0.0001
+    const totalCostRemoved = Math.abs(qty - avail) < 0.0001
       ? remBatchVal
       : Math.min(remBatchVal, roundMoney_(qty * (avail > 0 ? (remBatchVal / avail) : (Number(b['Unit Cost']) || 0))));
-    const unitCost = qty > 0 ? roundMoney_(lossAmount / qty) : 0;
+    const unitCost = qty > 0 ? roundMoney_(totalCostRemoved / qty) : 0;
     const reasonText = sanitizeInput_(payload.reason) || ('Factory finished ' + side + ' damaged');
+
+    let reworkInfo = { batchId: '', productId: '', itemName: '', outputQty: 0, outputUnit: '', recoveryValue: 0 };
+    let netLossAmount = totalCostRemoved;
+    let reworkInputQty = 0;
+
+    if (resolution === 'Rework') {
+      reworkInputQty = qty;
+      reworkInfo = sfCreateReworkOutputBatch_({
+        damageId: damageId,
+        dateStr: dateStr,
+        recoveryValue: totalCostRemoved,
+        reworkOutputQty: payload.reworkOutputQty,
+        reworkOutputSweetName: payload.reworkOutputSweetName || payload.reworkItemName,
+        reworkOutputProductId: payload.reworkOutputProductId,
+        karigorName: payload.karigorName,
+        reason: reasonText,
+        actorStr: actorStr,
+        now: now
+      });
+      netLossAmount = 0;
+    }
 
     updateRowFields_(sheetKey, bFound.rowIndex, {
       [dmgCol]: roundMoney_((Number(b[dmgCol]) || 0) + qty),
@@ -1474,28 +1696,45 @@ function recordFactoryDamage(token, payload) {
       'Quantity': qty,
       'Unit': unit,
       'Unit Cost': unitCost,
-      'Loss Amount': lossAmount,
+      'Loss Amount': netLossAmount,
       'Cost Lots': '',
       'Reason': reasonText,
       'Notes': sanitizeInput_(payload.notes),
       'Created By': actorStr,
-      'Created At': now
+      'Created At': now,
+      'Resolution': resolution,
+      'Rework Qty': reworkInputQty,
+      'Rework Output Batch ID': reworkInfo.batchId,
+      'Rework Output Product ID': reworkInfo.productId,
+      'Rework Output Item Name': reworkInfo.itemName,
+      'Rework Output Qty': reworkInfo.outputQty,
+      'Rework Output Unit': reworkInfo.outputUnit,
+      'Rework Recovery Value': reworkInfo.recoveryValue
     });
 
-    sfPostLinkedExpense_({
-      dateStr: dateStr,
-      categoryName: expCat,
-      supplierId: '',
-      supplierName: 'Nobabi Factory',
-      amount: lossAmount,
-      paymentMethod: 'Factory Write-Off',
-      description: 'Factory Damage: ' + b[nameCol] + ' (' + qty + ' ' + unit + ') — ' + reasonText,
-      referenceId: damageId,
-      notes: sanitizeInput_(payload.notes),
-      actor: actorStr
-    });
+    if (netLossAmount > 0) {
+      sfPostLinkedExpense_({
+        dateStr: dateStr,
+        categoryName: expCat,
+        supplierId: '',
+        supplierName: 'Nobabi Factory',
+        amount: netLossAmount,
+        paymentMethod: 'Factory Write-Off',
+        description: 'Factory Damage: ' + b[nameCol] + ' (' + qty + ' ' + unit + ') — ' + reasonText,
+        referenceId: damageId,
+        notes: sanitizeInput_(payload.notes),
+        actor: actorStr
+      });
+    }
 
-    return ok_({ damageId: damageId, qty: qty, lossAmount: lossAmount });
+    return ok_({
+      damageId: damageId,
+      qty: qty,
+      lossAmount: netLossAmount,
+      resolution: resolution,
+      reworkBatchId: reworkInfo.batchId,
+      reworkRecoveryValue: reworkInfo.recoveryValue
+    });
   } catch (err) {
     logError_('recordFactoryDamage', err);
     return fail_(err.message);
@@ -1512,6 +1751,7 @@ function recordShopDamage(token, payload) {
     payload = payload || {};
     const side = sfNormalizeSide_(payload.side);
     const dateStr = payload.date ? safeDateOnly_(payload.date) : formatDate_(new Date());
+    const resolution = sfNormalizeResolution_(payload.resolution);
     const qty = roundMoney_(Number(payload.qty) || 0);
     if (qty <= 0) return fail_('Damaged quantity must be greater than zero.');
 
@@ -1523,14 +1763,14 @@ function recordShopDamage(token, payload) {
     const consumption = applyStockConsumption_(plan, dateStr);
     const newShopStock = adjustProductStock_(productId, -qty, product['Product Name'], true);
 
-    let rawLoss = 0;
+    let rawCost = 0;
     const costSlices = [];
     const now = new Date();
     const damageId = generateId_('DAMAGE_LOGS');
     const reasonText = sanitizeInput_(payload.reason) || ('Unsold ' + side + ' damaged in shop');
 
     consumption.forEach(function (c) {
-      rawLoss += (Number(c.qty) || 0) * (Number(c.unitCost) || 0);
+      rawCost += (Number(c.qty) || 0) * (Number(c.unitCost) || 0);
       costSlices.push({ lotId: c.lotId || '', qty: c.qty, unitCost: c.unitCost });
       appendRow_('STOCK_MOVEMENT', {
         'Movement ID': generateId_('STOCK_MOVEMENT'),
@@ -1542,14 +1782,35 @@ function recordShopDamage(token, payload) {
         'Quantity In': '',
         'Quantity Out': c.qty,
         'Balance Stock': newShopStock,
-        'Notes': reasonText,
+        'Notes': reasonText + (resolution === 'Rework' ? ' [Rework]' : ''),
         'Lot ID': c.lotId
       });
     });
 
-    const lossAmount = roundMoney_(rawLoss);
-    const avgUnitCost = qty > 0 ? roundMoney_(lossAmount / qty) : 0;
+    const totalCostRemoved = roundMoney_(rawCost);
+    const avgUnitCost = qty > 0 ? roundMoney_(totalCostRemoved / qty) : 0;
     const actorStr = actorName_(actor);
+
+    let reworkInfo = { batchId: '', productId: '', itemName: '', outputQty: 0, outputUnit: '', recoveryValue: 0 };
+    let netLossAmount = totalCostRemoved;
+    let reworkInputQty = 0;
+
+    if (resolution === 'Rework') {
+      reworkInputQty = qty;
+      reworkInfo = sfCreateReworkOutputBatch_({
+        damageId: damageId,
+        dateStr: dateStr,
+        recoveryValue: totalCostRemoved,
+        reworkOutputQty: payload.reworkOutputQty,
+        reworkOutputSweetName: payload.reworkOutputSweetName || payload.reworkItemName,
+        reworkOutputProductId: payload.reworkOutputProductId,
+        karigorName: payload.karigorName,
+        reason: reasonText,
+        actorStr: actorStr,
+        now: now
+      });
+      netLossAmount = 0;
+    }
 
     appendRow_('DAMAGE_LOGS', {
       'Damage ID': damageId,
@@ -1563,28 +1824,46 @@ function recordShopDamage(token, payload) {
       'Quantity': qty,
       'Unit': unit,
       'Unit Cost': avgUnitCost,
-      'Loss Amount': lossAmount,
+      'Loss Amount': netLossAmount,
       'Cost Lots': sfFormatCostLots_(costSlices),
       'Reason': reasonText,
       'Notes': sanitizeInput_(payload.notes),
       'Created By': actorStr,
-      'Created At': now
+      'Created At': now,
+      'Resolution': resolution,
+      'Rework Qty': reworkInputQty,
+      'Rework Output Batch ID': reworkInfo.batchId,
+      'Rework Output Product ID': reworkInfo.productId,
+      'Rework Output Item Name': reworkInfo.itemName,
+      'Rework Output Qty': reworkInfo.outputQty,
+      'Rework Output Unit': reworkInfo.outputUnit,
+      'Rework Recovery Value': reworkInfo.recoveryValue
     });
 
-    sfPostLinkedExpense_({
-      dateStr: dateStr,
-      categoryName: side === 'Doi' ? NOBABI_EXPENSE_CATS.DMG_SHOP_DOI : NOBABI_EXPENSE_CATS.DMG_SHOP_SWEETS,
-      supplierId: '',
-      supplierName: 'Nobabi Shop',
-      amount: lossAmount,
-      paymentMethod: 'Inventory Write-Off',
-      description: 'Shop Damage: ' + product['Product Name'] + ' (' + qty + ' ' + unit + ') — ' + reasonText,
-      referenceId: damageId,
-      notes: sanitizeInput_(payload.notes),
-      actor: actorStr
-    });
+    if (netLossAmount > 0) {
+      sfPostLinkedExpense_({
+        dateStr: dateStr,
+        categoryName: side === 'Doi' ? NOBABI_EXPENSE_CATS.DMG_SHOP_DOI : NOBABI_EXPENSE_CATS.DMG_SHOP_SWEETS,
+        supplierId: '',
+        supplierName: 'Nobabi Shop',
+        amount: netLossAmount,
+        paymentMethod: 'Inventory Write-Off',
+        description: 'Shop Damage: ' + product['Product Name'] + ' (' + qty + ' ' + unit + ') — ' + reasonText,
+        referenceId: damageId,
+        notes: sanitizeInput_(payload.notes),
+        actor: actorStr
+      });
+    }
 
-    return ok_({ damageId: damageId, qty: qty, lossAmount: lossAmount, newShopStock: newShopStock });
+    return ok_({
+      damageId: damageId,
+      qty: qty,
+      lossAmount: netLossAmount,
+      newShopStock: newShopStock,
+      resolution: resolution,
+      reworkBatchId: reworkInfo.batchId,
+      reworkRecoveryValue: reworkInfo.recoveryValue
+    });
   } catch (err) {
     logError_('recordShopDamage', err);
     return fail_(err.message);
@@ -1593,36 +1872,197 @@ function recordShopDamage(token, payload) {
   }
 }
 
+/**
+ * Full Edit/Update for any Factory or Shop Damage entry:
+ * Supports changing Quantity, Date, Reason, Notes, and switching Resolution
+ * between 'Write_Off' and 'Rework' (creating/replacing/unwinding the linked
+ * rework Sweet Batch and adjusting P&L write-off expenses cleanly).
+ */
 function updateDamageLog(token, damageId, payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(CONFIG.LOCK_TIMEOUT_MS);
   try {
-    requirePermission_(token, 'sweetFactory', 'edit');
+    const actor = requirePermission_(token, 'sweetFactory', 'edit');
     const id = sanitizeInput_(damageId);
     const found = findRow_('DAMAGE_LOGS', 'Damage ID', id);
     if (!found || isDeleted_(found.row)) return fail_('Damage log not found.');
     payload = payload || {};
 
-    const nextDate = payload.date ? safeDateOnly_(payload.date) : safeDateOnly_(found.row['Date']);
-    const nextReason = payload.reason !== undefined ? sanitizeInput_(payload.reason) : found.row['Reason'];
-    const nextNotes = payload.notes !== undefined ? sanitizeInput_(payload.notes) : found.row['Notes'];
+    const old = found.row;
+    const loc = old['Location'] === 'Shop' ? 'Shop' : 'Factory';
+    const side = old['Side'] === 'Doi' ? 'Doi' : 'Sweets';
+    const stage = String(old['Damage Stage'] || '');
+    const nextDate = payload.date ? safeDateOnly_(payload.date) : safeDateOnly_(old['Date']);
+    const nextQty = payload.qty !== undefined && payload.qty !== ''
+      ? roundMoney_(Number(payload.qty) || 0)
+      : roundMoney_(Number(old['Quantity']) || 0);
+    if (nextQty <= 0) return fail_('Damaged quantity must be greater than zero.');
+
+    const nextResolution = payload.resolution !== undefined
+      ? sfNormalizeResolution_(payload.resolution)
+      : sfNormalizeResolution_(old['Resolution']);
+    const nextReason = payload.reason !== undefined ? sanitizeInput_(payload.reason) : String(old['Reason'] || '');
+    const nextNotes = payload.notes !== undefined ? sanitizeInput_(payload.notes) : String(old['Notes'] || '');
+    const now = new Date();
+    const actorStr = actorName_(actor);
+
+    // 1. Unwind previous inventory / lots / rework batch / expense
+    sfUnwindDamageLogEffects_(old, actor, 'Damage log edited', now);
+    if (loc === 'Factory' && stage === 'Raw_Milk_Failed' && old['Ref ID']) {
+      // Temporarily zero out this row's quantity before recalculating milk availability
+      updateRowFields_('DAMAGE_LOGS', found.rowIndex, { 'Quantity': 0, 'Loss Amount': 0, 'Rework Recovery Value': 0 });
+      sfRecalcMilkPurchaseUsage_(old['Ref ID']);
+    }
+
+    // 2. Re-apply with updated quantity & resolution
+    let totalCostRemoved = 0;
+    let avgUnitCost = 0;
+    let costLotsText = '';
+    let newShopStock = null;
+
+    if (loc === 'Factory' && stage === 'Raw_Milk_Failed') {
+      const mFound = findRow_('FACTORY_MILK_PURCHASES', 'Milk Purchase ID', old['Ref ID']);
+      if (!mFound || isDeleted_(mFound.row)) return fail_('Linked milk purchase not found.');
+      const m = mFound.row;
+      const remKg = Number(m['Remaining Kg']) || 0;
+      if (nextQty > remKg + 0.0001) {
+        return fail_('Damaged kg (' + nextQty + ') exceeds remaining milk (' + remKg + ' kg).');
+      }
+      const remVal = sfGetMilkPurchaseRemainingValue_(old['Ref ID']);
+      const rate = Number(m['Rate Per Kg']) || 0;
+      totalCostRemoved = Math.abs(nextQty - remKg) < 0.0001
+        ? remVal
+        : Math.min(remVal, roundMoney_(nextQty * rate));
+      avgUnitCost = rate;
+    } else if (loc === 'Factory') {
+      const sheetKey = side === 'Doi' ? 'FACTORY_DOI_BATCHES' : 'FACTORY_SWEET_BATCHES';
+      const stockCol = side === 'Doi' ? 'Factory Stock Pcs' : 'Factory Stock Kg';
+      const dmgCol = side === 'Doi' ? 'Factory Damage Pcs' : 'Factory Damage Kg';
+      const unit = side === 'Doi' ? 'pcs' : 'kg';
+      const bFound = findRow_(sheetKey, 'Batch ID', old['Ref ID']);
+      if (!bFound || isDeleted_(bFound.row)) return fail_('Linked factory batch not found.');
+      const b = bFound.row;
+      const avail = Number(b[stockCol]) || 0;
+      if (nextQty > avail + 0.0001) {
+        return fail_('Damaged quantity (' + nextQty + ') exceeds Factory Stock (' + avail + ' ' + unit + ').');
+      }
+      const remBatchVal = sfGetBatchRemainingValue_(sheetKey, old['Ref ID']);
+      totalCostRemoved = Math.abs(nextQty - avail) < 0.0001
+        ? remBatchVal
+        : Math.min(remBatchVal, roundMoney_(nextQty * (avail > 0 ? (remBatchVal / avail) : (Number(b['Unit Cost']) || 0))));
+      avgUnitCost = nextQty > 0 ? roundMoney_(totalCostRemoved / nextQty) : 0;
+
+      updateRowFields_(sheetKey, bFound.rowIndex, {
+        [dmgCol]: roundMoney_((Number(b[dmgCol]) || 0) + nextQty),
+        [stockCol]: roundMoney_(avail - nextQty)
+      });
+    } else {
+      const productId = String(old['Product ID'] || old['Ref ID']);
+      const product = findFirstRow_('PRODUCTS', 'Product ID', productId);
+      if (!product || isDeleted_(product)) return fail_('Shop product not found.');
+
+      const plan = planStockConsumption_(productId, nextQty, null, product);
+      const consumption = applyStockConsumption_(plan, nextDate);
+      newShopStock = adjustProductStock_(productId, -nextQty, product['Product Name'], true);
+
+      let rawCost = 0;
+      const costSlices = [];
+      consumption.forEach(function (c) {
+        rawCost += (Number(c.qty) || 0) * (Number(c.unitCost) || 0);
+        costSlices.push({ lotId: c.lotId || '', qty: c.qty, unitCost: c.unitCost });
+        appendRow_('STOCK_MOVEMENT', {
+          'Movement ID': generateId_('STOCK_MOVEMENT'),
+          'Date': now,
+          'Product ID': productId,
+          'Product Name': product['Product Name'],
+          'Type': 'Shop Damage (' + side + ')',
+          'Reference': id,
+          'Quantity In': '',
+          'Quantity Out': c.qty,
+          'Balance Stock': newShopStock,
+          'Notes': nextReason + (nextResolution === 'Rework' ? ' [Rework]' : ''),
+          'Lot ID': c.lotId
+        });
+      });
+      totalCostRemoved = roundMoney_(rawCost);
+      avgUnitCost = nextQty > 0 ? roundMoney_(totalCostRemoved / nextQty) : 0;
+      costLotsText = sfFormatCostLots_(costSlices);
+    }
+
+    let reworkInfo = { batchId: '', productId: '', itemName: '', outputQty: 0, outputUnit: '', recoveryValue: 0 };
+    let netLossAmount = totalCostRemoved;
+    let reworkInputQty = 0;
+
+    if (nextResolution === 'Rework') {
+      const outQty = payload.reworkOutputQty !== undefined && payload.reworkOutputQty !== ''
+        ? Number(payload.reworkOutputQty)
+        : (Number(old['Rework Output Qty']) || 0);
+      const outName = payload.reworkOutputSweetName || payload.reworkItemName || old['Rework Output Item Name'] || 'Kalojam (কালোজাম)';
+      reworkInputQty = nextQty;
+      reworkInfo = sfCreateReworkOutputBatch_({
+        damageId: id,
+        dateStr: nextDate,
+        recoveryValue: totalCostRemoved,
+        reworkOutputQty: outQty,
+        reworkOutputSweetName: outName,
+        reworkOutputProductId: payload.reworkOutputProductId || old['Rework Output Product ID'],
+        karigorName: payload.karigorName,
+        reason: nextReason,
+        actorStr: actorStr,
+        now: now
+      });
+      netLossAmount = 0;
+    }
 
     updateRowFields_('DAMAGE_LOGS', found.rowIndex, {
       'Date': nextDate,
+      'Quantity': nextQty,
+      'Unit Cost': avgUnitCost,
+      'Loss Amount': netLossAmount,
+      'Cost Lots': costLotsText,
       'Reason': nextReason,
-      'Notes': nextNotes
+      'Notes': nextNotes,
+      'Resolution': nextResolution,
+      'Rework Qty': reworkInputQty,
+      'Rework Output Batch ID': reworkInfo.batchId,
+      'Rework Output Product ID': reworkInfo.productId,
+      'Rework Output Item Name': reworkInfo.itemName,
+      'Rework Output Qty': reworkInfo.outputQty,
+      'Rework Output Unit': reworkInfo.outputUnit,
+      'Rework Recovery Value': reworkInfo.recoveryValue
     });
 
-    getAllRows_('EXPENSES').forEach(function (e) {
-      if (!isDeleted_(e) && String(e['Reference No'] || '') === id) {
-        updateRowFields_('EXPENSES', e._rowIndex, {
-          'Date': nextDate,
-          'Notes': nextNotes || nextReason
-        });
-      }
-    });
+    if (loc === 'Factory' && stage === 'Raw_Milk_Failed' && old['Ref ID']) {
+      sfRecalcMilkPurchaseUsage_(old['Ref ID']);
+    }
 
-    return ok_({ damageId: id });
+    if (netLossAmount > 0) {
+      const expCat = loc === 'Shop'
+        ? (side === 'Doi' ? NOBABI_EXPENSE_CATS.DMG_SHOP_DOI : NOBABI_EXPENSE_CATS.DMG_SHOP_SWEETS)
+        : (side === 'Doi' ? NOBABI_EXPENSE_CATS.DMG_FACTORY_DOI : NOBABI_EXPENSE_CATS.DMG_FACTORY_SWEETS);
+      sfPostLinkedExpense_({
+        dateStr: nextDate,
+        categoryName: expCat,
+        supplierId: '',
+        supplierName: loc === 'Shop' ? 'Nobabi Shop' : 'Nobabi Factory',
+        amount: netLossAmount,
+        paymentMethod: loc === 'Shop' ? 'Inventory Write-Off' : 'Factory Write-Off',
+        description: loc + ' Damage: ' + old['Item Name'] + ' (' + nextQty + ' ' + old['Unit'] + ') — ' + nextReason,
+        referenceId: id,
+        notes: nextNotes || nextReason,
+        actor: actorStr
+      });
+    }
+
+    return ok_({
+      damageId: id,
+      qty: nextQty,
+      lossAmount: netLossAmount,
+      resolution: nextResolution,
+      reworkBatchId: reworkInfo.batchId,
+      reworkRecoveryValue: reworkInfo.recoveryValue,
+      newShopStock: newShopStock
+    });
   } catch (err) {
     logError_('updateDamageLog', err);
     return fail_(err.message);
@@ -1643,83 +2083,11 @@ function deleteDamageLog(token, damageId, reason) {
     const user = requireDeletePermission_(token, 'sweetFactory', row['Date']);
     const cleanReason = sanitizeInput_(reason) || 'Deleted by user';
     const now = new Date();
-    const qty = Number(row['Quantity']) || 0;
 
-    if (row['Location'] === 'Factory') {
-      sfVoidLinkedExpenses_(id, user, cleanReason, now);
-      if (row['Damage Stage'] === 'Raw_Milk_Failed') {
-        markRowDeleted_('DAMAGE_LOGS', found.rowIndex, user, cleanReason, now);
-        if (row['Ref ID']) sfRecalcMilkPurchaseUsage_(row['Ref ID']);
-      } else {
-        const sheetKey = row['Side'] === 'Doi' ? 'FACTORY_DOI_BATCHES' : 'FACTORY_SWEET_BATCHES';
-        const stockCol = row['Side'] === 'Doi' ? 'Factory Stock Pcs' : 'Factory Stock Kg';
-        const dmgCol = row['Side'] === 'Doi' ? 'Factory Damage Pcs' : 'Factory Damage Kg';
-        const bFound = findRow_(sheetKey, 'Batch ID', row['Ref ID']);
-        if (bFound && !isDeleted_(bFound.row)) {
-          updateRowFields_(sheetKey, bFound.rowIndex, {
-            [dmgCol]: roundMoney_(Math.max(0, (Number(bFound.row[dmgCol]) || 0) - qty)),
-            [stockCol]: roundMoney_((Number(bFound.row[stockCol]) || 0) + qty)
-          });
-        }
-        markRowDeleted_('DAMAGE_LOGS', found.rowIndex, user, cleanReason, now);
-      }
-    } else {
-      const slices = sfParseCostLots_(row['Cost Lots']);
-      const restoreList = slices.length ? slices : [{ lotId: '', qty: qty, unitCost: Number(row['Unit Cost']) || 0 }];
-      const newShopStock = adjustProductStock_(row['Product ID'], qty, row['Item Name'], true);
-      const allLots = getAllRows_('STOCK_LOTS');
-      const lotsById = {};
-      allLots.forEach(function (l) { lotsById[String(l['Lot ID'] || '')] = l; });
-      const hasUnrelatedOversold = function (targetLotId) {
-        return allLots.some(function (l) {
-          return String(l['Product ID'] || '') === String(row['Product ID']) &&
-            String(l['Status'] || '').toLowerCase() !== 'deleted' &&
-            String(l['Lot ID'] || '') !== String(targetLotId || '') &&
-            (Number(l['Remaining Quantity']) || 0) < 0;
-        });
-      };
-
-      restoreList.forEach(function (s) {
-        const sQty = Number(s.qty) || 0;
-        if (sQty <= 0) return;
-        const origLot = s.lotId ? lotsById[String(s.lotId)] : null;
-        let restoredLotId = '';
-        if (origLot && String(origLot['Status'] || '').toLowerCase() !== 'deleted' && !hasUnrelatedOversold(s.lotId)) {
-          const isOversold = String(origLot['Purchase ID'] || '').toUpperCase() === 'OVERSOLD';
-          const prevRem = Number(origLot['Remaining Quantity']) || 0;
-          const nextRem = prevRem + sQty;
-          const nextStatus = nextRem < 0 ? 'Oversold' : (nextRem === 0 && isOversold ? 'Settled' : 'Active');
-          updateRowFields_('STOCK_LOTS', origLot._rowIndex, {
-            'Remaining Quantity': nextRem,
-            'Status': nextStatus
-          });
-          origLot['Remaining Quantity'] = nextRem;
-          origLot['Status'] = nextStatus;
-          restoredLotId = origLot['Lot ID'];
-        } else {
-          restoredLotId = createInboundLot_(
-            row['Product ID'],
-            row['Item Name'],
-            id + '-REVERSAL',
-            formatDate_(now),
-            Number(s.unitCost) || 0,
-            sQty
-          ).id;
-        }
-        logReversalMovement_(
-          row['Product ID'],
-          row['Item Name'],
-          'Shop Damage Reversed',
-          id,
-          sQty,
-          '',
-          newShopStock,
-          restoredLotId,
-          cleanReason
-        );
-      });
-      sfVoidLinkedExpenses_(id, user, cleanReason, now);
-      markRowDeleted_('DAMAGE_LOGS', found.rowIndex, user, cleanReason, now);
+    sfUnwindDamageLogEffects_(row, user, cleanReason, now);
+    markRowDeleted_('DAMAGE_LOGS', found.rowIndex, user, cleanReason, now);
+    if (row['Location'] === 'Factory' && row['Damage Stage'] === 'Raw_Milk_Failed' && row['Ref ID']) {
+      sfRecalcMilkPurchaseUsage_(row['Ref ID']);
     }
 
     logDeletion_('sweetFactory', id, '', cleanReason, user);
@@ -1774,7 +2142,7 @@ function getSweetFactoryBootstrap(token, filters) {
       chhanaKg: 0, sweetMadeKg: 0, sweetFactoryDamageKg: 0, sweetDispatchedKg: 0, sweetFactoryStockKg: 0,
       doiMilkKg: 0, doiMilkAmount: 0, doiMilkDamagedKg: 0,
       doiPotsMade: 0, doiFactoryDamagePcs: 0, doiDispatchedPcs: 0, doiFactoryStockPcs: 0,
-      factoryDamageLoss: 0, shopDamageLoss: 0,
+      factoryDamageLoss: 0, shopDamageLoss: 0, reworkRecoveredValue: 0,
       factoryInventoryValue: factoryInv.total,
       rawMilkInventoryValue: factoryInv.rawMilkValue,
       sweetFactoryInventoryValue: factoryInv.sweetFactoryValue,
@@ -1825,8 +2193,10 @@ function getSweetFactoryBootstrap(token, filters) {
 
     damageLogs.forEach(function (d) {
       const loss = Number(d['Loss Amount']) || 0;
+      const rec = Number(d['Rework Recovery Value']) || 0;
       if (d['Location'] === 'Factory') summary.factoryDamageLoss = roundMoney_(summary.factoryDamageLoss + loss);
       else summary.shopDamageLoss = roundMoney_(summary.shopDamageLoss + loss);
+      summary.reworkRecoveredValue = roundMoney_(summary.reworkRecoveredValue + rec);
     });
 
     const openMilkPurchases = allMilks.filter(function (m) { return (Number(m['Remaining Kg']) || 0) > 0.0001; }).reverse();

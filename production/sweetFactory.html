@@ -1,6 +1,6 @@
 <!--
   sweetFactory.html
-  Nobabi Sweets (নবাবী সুইটস) — Interactive Factory, Dispatch & 4-Way Damage UI
+  Nobabi Sweets (নবাবী সুইটস) — Interactive Factory, Dispatch & 4-Way Damage + Rework UI
   Reuses native ERP shell, authToken, serverCall, withLoader, showToast,
   runConfirmedAction, and inherits the Royal Rose / Sweet Crimson rounded-button theme.
 -->
@@ -22,7 +22,7 @@
   <button type="button" class="tab-btn" data-sftab="sfSweets"><span class="tab-label">Sweets Factory</span><span class="bn-hint">মিষ্টি কারখানা</span></button>
   <button type="button" class="tab-btn" data-sftab="sfDoi"><span class="tab-label">Doi Factory</span><span class="bn-hint">দই কারখানা</span></button>
   <button type="button" class="tab-btn" data-sftab="sfDispatch"><span class="tab-label">Dispatch to Shop</span><span class="bn-hint">দোকানে ডিসপাস</span></button>
-  <button type="button" class="tab-btn" data-sftab="sfDamage"><span class="tab-label">Damage &amp; Loss</span><span class="bn-hint">কারখানা ও দোকান ড্যামেজ</span></button>
+  <button type="button" class="tab-btn" data-sftab="sfDamage"><span class="tab-label">Damage &amp; Rework</span><span class="bn-hint">ড্যামেজ ও রিওয়ার্ক</span></button>
 </div>
 
 <!-- =================================================================
@@ -63,7 +63,7 @@
     <div class="stat-card" style="border-left:4px solid var(--color-warning);">
       <div class="stat-label">Shop Unsold Damage <span class="bn-hint">দোকানে নষ্ট</span></div>
       <div class="stat-value" id="sfKpiShopDmg" style="color:var(--color-danger);">--</div>
-      <div class="sf-kpi-sub">Unsold Sweets &amp; Doi FIFO Write-Off</div>
+      <div class="sf-kpi-sub" id="sfKpiShopDmgSub">Unsold Sweets &amp; Doi Write-Off</div>
     </div>
   </div>
 
@@ -250,13 +250,11 @@
         <div><label>Notes <span class="bn-hint">নোট</span></label><input id="sfDoiBatchNotes" type="text" placeholder="Optional"></div>
       </div>
 
-      <!-- Multi-pot 6-type grid (new entry) -->
       <div id="sfDoiMultiPotWrap" class="sf-pot-grid">
         <div class="sf-pot-grid-title">Fill pots made across Doi types <span class="bn-hint" style="display:inline;">— কোন দই কত হাড়ি ভরলো (খালি রাখলে বাদ যাবে)</span></div>
         <div class="form-grid" id="sfDoiPotInputs"></div>
       </div>
 
-      <!-- Single-pot fields (edit existing Doi batch) -->
       <div id="sfDoiSingleEditWrap" class="form-grid" hidden style="margin-top:8px;">
         <div><label>Doi Type <span class="bn-hint">দইয়ের ধরন</span></label><select id="sfDoiEditType"></select></div>
         <div><label>Pots Made <span class="bn-hint">হাড়ি সংখ্যা</span></label><input id="sfDoiEditPots" type="number" min="0" step="1"></div>
@@ -343,13 +341,13 @@
 </div>
 
 <!-- =================================================================
-     TAB 5: 4-WAY DAMAGE & SPOILAGE (Factory Doi/Sweets + Shop Doi/Sweets)
+     TAB 5: 4-WAY DAMAGE & REWORK (Factory Doi/Sweets + Shop Doi/Sweets)
      ================================================================= -->
 <div class="tab-panel" id="sfDamage" hidden>
   <div class="sf-two-col">
-    <!-- Factory Damage -->
+    <!-- Factory Damage / Rework -->
     <div class="card" style="border-top:4px solid var(--color-danger);">
-      <h3 style="font-size:14px; margin-bottom:10px;">Factory Damage <span class="bn-hint" style="display:inline;">— কারখানায় নষ্ট (দুধ/দই জমেনি/মিষ্টি নষ্ট)</span></h3>
+      <h3 style="font-size:14px; margin-bottom:10px;">Factory Damage / Rework <span class="bn-hint" style="display:inline;">— কারখানায় নষ্ট বা রিওয়ার্ক</span></h3>
       <div class="form-grid">
         <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfFDmgDate" type="date"></div>
         <div>
@@ -370,19 +368,33 @@
         <div><label id="sfFDmgQtyLabel">Damaged Qty (Kg) *</label><input id="sfFDmgQty" type="number" min="0" step="0.01" placeholder="0"></div>
         <div style="display:flex; align-items:flex-end;">
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600;">
-            <input id="sfFDmgFull" type="checkbox" style="width:16px; height:16px;"> Full Remaining Batch Damaged
+            <input id="sfFDmgFull" type="checkbox" style="width:16px; height:16px;"> Full Remaining Batch
           </label>
         </div>
-        <div class="full"><label>Reason <span class="bn-hint">কারণ</span></label><input id="sfFDmgReason" type="text" placeholder="e.g. 80 kg Doi did not set / Milk curdled"></div>
+        <div>
+          <label>Action / Resolution <span class="bn-hint">নষ্ট নাকি রিওয়ার্ক?</span></label>
+          <select id="sfFDmgResolution">
+            <option value="Write_Off">Write-Off Loss (সম্পূর্ণ নষ্ট)</option>
+            <option value="Rework">Rework into New Sweet (রিওয়ার্ক করে নতুন মিষ্টি)</option>
+          </select>
+        </div>
+        <div><label>Reason <span class="bn-hint">কারণ</span></label><input id="sfFDmgReason" type="text" placeholder="e.g. 80 kg Doi did not set"></div>
+        <div id="sfFDmgReworkWrap" class="full sf-pot-grid" hidden>
+          <div class="sf-pot-grid-title">Rework Output Batch (Creates New Factory Sweet Batch) <span class="bn-hint" style="display:inline;">— রিওয়ার্ক করে কী মিষ্টি কত কেজি হলো</span></div>
+          <div class="form-grid">
+            <div><label>Reworked Sweet Name *</label><select id="sfFDmgReworkSweet"></select></div>
+            <div><label>Reworked Output (Kg) *</label><input id="sfFDmgReworkQty" type="number" min="0" step="0.01" placeholder="e.g. 12"></div>
+          </div>
+        </div>
       </div>
       <div class="sf-actions-row">
         <button type="button" class="btn btn-danger" id="sfFDmgSaveBtn">Record Factory Damage</button>
       </div>
     </div>
 
-    <!-- Shop Unsold Damage -->
+    <!-- Shop Unsold Damage / Rework -->
     <div class="card" style="border-top:4px solid var(--color-warning);">
-      <h3 style="font-size:14px; margin-bottom:10px;">Shop Unsold Damage <span class="bn-hint" style="display:inline;">— দোকানে অবিক্রীত মিষ্টি ও দই নষ্ট</span></h3>
+      <h3 style="font-size:14px; margin-bottom:10px;">Shop Unsold Damage / Rework <span class="bn-hint" style="display:inline;">— দোকানে অবিক্রীত মিষ্টি ও দই নষ্ট/রিওয়ার্ক</span></h3>
       <div class="form-grid">
         <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfSDmgDate" type="date"></div>
         <div>
@@ -394,8 +406,21 @@
         </div>
         <div class="full"><label>Select Shop Product <span class="bn-hint">দোকানের পণ্য</span></label><select id="sfSDmgProduct"></select></div>
         <div><label id="sfSDmgQtyLabel">Damaged Qty (Kg) *</label><input id="sfSDmgQty" type="number" min="0" step="0.01" placeholder="0"></div>
-        <div><label>Reason <span class="bn-hint">কারণ</span></label><input id="sfSDmgReason" type="text" placeholder="e.g. Unsold expired in shop / Soured"></div>
-        <div class="full"><label>Notes <span class="bn-hint">নোট</span></label><input id="sfSDmgNotes" type="text" placeholder="Optional"></div>
+        <div>
+          <label>Action / Resolution <span class="bn-hint">নষ্ট নাকি রিওয়ার্ক?</span></label>
+          <select id="sfSDmgResolution">
+            <option value="Write_Off">Write-Off Loss (সম্পূর্ণ নষ্ট)</option>
+            <option value="Rework">Rework in Factory (কারখানায় রিওয়ার্ক)</option>
+          </select>
+        </div>
+        <div class="full"><label>Reason <span class="bn-hint">কারণ</span></label><input id="sfSDmgReason" type="text" placeholder="e.g. Unsold expired in shop / Soured"></div>
+        <div id="sfSDmgReworkWrap" class="full sf-pot-grid" hidden>
+          <div class="sf-pot-grid-title">Rework Output Batch (Creates New Factory Sweet Batch) <span class="bn-hint" style="display:inline;">— রিওয়ার্ক করে কী মিষ্টি কত কেজি হলো</span></div>
+          <div class="form-grid">
+            <div><label>Reworked Sweet Name *</label><select id="sfSDmgReworkSweet"></select></div>
+            <div><label>Reworked Output (Kg) *</label><input id="sfSDmgReworkQty" type="number" min="0" step="0.01" placeholder="e.g. 4"></div>
+          </div>
+        </div>
       </div>
       <div class="sf-actions-row">
         <button type="button" class="btn btn-danger" id="sfSDmgSaveBtn">Record Shop Damage</button>
@@ -403,13 +428,50 @@
     </div>
   </div>
 
+  <!-- Full Quantity & Rework Edit Modal -->
+  <div class="modal-overlay" id="sfDmgEditModal" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Edit Damage / Rework <span class="bn-hint" style="display:inline;">— পরিমাণ ও রিওয়ার্ক পরিবর্তন</span> <span id="sfDmgEditBadge"></span></h3>
+        <button type="button" class="modal-close" onclick="closeModal('sfDmgEditModal')">&#10005;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="sfDmgEditId">
+        <div class="form-grid">
+          <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="sfDmgEditDate" type="date"></div>
+          <div><label id="sfDmgEditQtyLabel">Quantity *</label><input id="sfDmgEditQty" type="number" min="0" step="0.01"></div>
+          <div>
+            <label>Resolution <span class="bn-hint">নষ্ট নাকি রিওয়ার্ক?</span></label>
+            <select id="sfDmgEditResolution">
+              <option value="Write_Off">Write-Off Loss (সম্পূর্ণ নষ্ট)</option>
+              <option value="Rework">Rework into New Sweet (রিওয়ার্ক)</option>
+            </select>
+          </div>
+          <div><label>Reason <span class="bn-hint">কারণ</span></label><input id="sfDmgEditReason" type="text"></div>
+          <div id="sfDmgEditReworkWrap" class="full sf-pot-grid" hidden>
+            <div class="sf-pot-grid-title">Rework Output Batch</div>
+            <div class="form-grid">
+              <div><label>Reworked Sweet Name *</label><select id="sfDmgEditReworkSweet"></select></div>
+              <div><label>Reworked Output (Kg) *</label><input id="sfDmgEditReworkQty" type="number" min="0" step="0.01"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeModal('sfDmgEditModal')">Cancel</button>
+        <button type="button" class="btn btn-primary" id="sfDmgEditSaveBtn">Update Damage / Rework</button>
+      </div>
+    </div>
+  </div>
+
   <div class="card" style="margin-top:20px;">
     <div class="sf-card-head" style="margin-bottom:10px;">
-      <h3 style="font-size:14px; margin:0;">Damage &amp; Spoilage Logs <span class="bn-hint" style="display:inline;">— কারখানা ও দোকানের নষ্ট পণ্যের তালিকা</span></h3>
+      <h3 style="font-size:14px; margin:0;">Damage &amp; Rework Logs <span class="bn-hint" style="display:inline;">— কারখানা ও দোকানের নষ্ট ও রিওয়ার্ক তালিকা</span></h3>
       <div class="sf-filter-pills">
         <button type="button" class="btn btn-sm btn-primary" data-sfdmgfilter="All">All</button>
         <button type="button" class="btn btn-sm" data-sfdmgfilter="Factory">Factory Only</button>
         <button type="button" class="btn btn-sm" data-sfdmgfilter="Shop">Shop Only</button>
+        <button type="button" class="btn btn-sm" data-sfdmgfilter="Rework">Rework Only</button>
       </div>
     </div>
     <div class="table-scroll">
@@ -421,7 +483,8 @@
             <th>Side / Stage</th>
             <th>Item</th>
             <th class="num">Qty</th>
-            <th class="num">Loss (৳)</th>
+            <th>Resolution / Rework Output</th>
+            <th class="num">Net Loss (৳)</th>
             <th>Reason</th>
             <th>Actions</th>
           </tr>
@@ -439,7 +502,7 @@
   #page-sweetFactory .sf-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
   #page-sweetFactory .sf-card-head h3 { font-size: 14px; margin: 0; }
   #page-sweetFactory .sf-actions-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
-  #page-sweetFactory .sf-pot-grid { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--color-accent-soft, #fff0f5); border: 1px dashed var(--color-border); }
+  #page-sweetFactory .sf-pot-grid { margin-top: 10px; padding: 12px; border-radius: 14px; background: var(--color-accent-soft, #fff0f5); border: 1px dashed var(--color-border); }
   #page-sweetFactory .sf-pot-grid-title { font-size: 12px; font-weight: 700; color: var(--color-primary-dark); margin-bottom: 10px; }
   #page-sweetFactory .sf-filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
   #page-sweetFactory .sf-row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -514,7 +577,6 @@
     if (!d) return;
     var s = d.summary || {};
 
-    // KPI Cards
     document.getElementById('sfKpiSweetMilk').textContent = (s.sweetMilkKg || 0) + ' kg';
     document.getElementById('sfKpiSweetMilkSub').textContent =
       ((s.sweetMilkKg || 0) / 40).toFixed(2) + ' Mon · Chhana: ' + (s.chhanaKg || 0) + ' kg · Made: ' + (s.sweetMadeKg || 0) + ' kg';
@@ -530,10 +592,9 @@
       'Milk: ' + sfMoney_(s.rawMilkInventoryValue || 0) + ' · Sweets: ' + sfMoney_(s.sweetFactoryInventoryValue || 0) + ' · Doi: ' + sfMoney_(s.doiFactoryInventoryValue || 0);
     document.getElementById('sfKpiFactoryDmg').textContent = sfMoney_(s.factoryDamageLoss || 0);
     document.getElementById('sfKpiFactoryDmgSub').textContent =
-      'Milk Lost: ' + ((s.sweetMilkDamagedKg || 0) + (s.doiMilkDamagedKg || 0)) + ' kg · Sweets: ' + (s.sweetFactoryDamageKg || 0) + ' kg · Doi: ' + (s.doiFactoryDamagePcs || 0) + ' pcs';
+      'Milk Lost: ' + ((s.sweetMilkDamagedKg || 0) + (s.doiMilkDamagedKg || 0)) + ' kg · Rework Recovered: ' + sfMoney_(s.reworkRecoveredValue || 0);
     document.getElementById('sfKpiShopDmg').textContent = sfMoney_(s.shopDamageLoss || 0);
 
-    // 6 Doi Types Breakdown
     var doiTypes = d.doiPotTypes || [];
     var byType = s.doiByType || {};
     document.getElementById('sfDoiTypeSummaryBody').innerHTML = Object.keys(byType).map(function (name) {
@@ -547,7 +608,6 @@
       '</tr>';
     }).join('');
 
-    // Populate dropdowns
     var supOpts = (d.suppliers || []).map(function (sup) {
       return { value: sup['Supplier ID'], label: sup['Supplier Name'] + (sup['Phone'] ? ' (' + sup['Phone'] + ')' : '') };
     });
@@ -576,11 +636,20 @@
       return { value: p['Product ID'], label: p['Product Name'] + ' (Shop Stock: ' + (p['Current Stock'] || 0) + ' ' + (p['Unit'] || 'kg') + ')' };
     }), '-- Select Existing Sweet or Type Custom --');
 
+    // Rework sweet dropdown options (default sweets + any Sweets products)
+    var reworkSweetNames = (d.defaultSweets || []).map(function (x) { return x.name; });
+    sweetProducts.forEach(function (p) {
+      if (reworkSweetNames.indexOf(p['Product Name']) === -1) reworkSweetNames.push(p['Product Name']);
+    });
+    var reworkOpts = reworkSweetNames.map(function (nm) { return { value: nm, label: nm }; });
+    sfSetOptions_('sfFDmgReworkSweet', reworkOpts);
+    sfSetOptions_('sfSDmgReworkSweet', reworkOpts);
+    sfSetOptions_('sfDmgEditReworkSweet', reworkOpts);
+
     sfSetOptions_('sfDoiEditType', doiTypes.map(function (t) {
       return { value: t.name, label: t.name };
     }));
 
-    // Build 6-pot input grid if not built yet
     var potHost = document.getElementById('sfDoiPotInputs');
     if (potHost && !potHost.dataset.built) {
       potHost.innerHTML = doiTypes.map(function (t, idx) {
@@ -590,7 +659,6 @@
       potHost.dataset.built = '1';
     }
 
-    // Tables
     sfRenderMilkTable_();
     sfRenderSweetBatchesTable_();
     sfRenderDoiBatchesTable_();
@@ -638,8 +706,9 @@
     document.getElementById('sfSweetBatchBody').innerHTML = rows.map(function (b) {
       var id = b['Batch ID'];
       var left = Number(b['Factory Stock Kg']) || 0;
+      var isRework = String(b['Notes'] || '').indexOf('Reworked from ') === 0;
       return '<tr>' +
-        '<td><strong>' + escapeHtml(id) + '</strong><br><small style="color:var(--color-text-muted);">' + escapeHtml(String(b['Date'] || '').slice(0, 10)) + '</small></td>' +
+        '<td><strong>' + escapeHtml(id) + '</strong>' + (isRework ? ' <span class="badge badge-warning">Rework</span>' : '') + '<br><small style="color:var(--color-text-muted);">' + escapeHtml(String(b['Date'] || '').slice(0, 10)) + '</small></td>' +
         '<td>' + (b['Milk Used Kg'] || 0) + ' kg<br><small>' + sfMoney_(b['Milk Cost']) + '</small></td>' +
         '<td class="num">' + (b['Chhana Kg'] || 0) + ' kg</td>' +
         '<td><strong>' + escapeHtml(b['Sweet Name'] || '') + '</strong>' + (b['Karigor Name'] ? '<br><small>' + escapeHtml(b['Karigor Name']) + '</small>' : '') + '</td>' +
@@ -758,7 +827,9 @@
 
   function sfRenderDamageTable_() {
     var rows = ((sfState.data && sfState.data.damageLogs) || []).filter(function (r) {
-      return sfState.dmgFilter === 'All' || r['Location'] === sfState.dmgFilter;
+      if (sfState.dmgFilter === 'All') return true;
+      if (sfState.dmgFilter === 'Rework') return r['Resolution'] === 'Rework';
+      return r['Location'] === sfState.dmgFilter;
     });
     document.getElementById('sfDamageEmpty').hidden = rows.length > 0;
     document.getElementById('sfDamageBody').innerHTML = rows.map(function (r) {
@@ -766,16 +837,21 @@
       var locBadge = r['Location'] === 'Factory'
         ? '<span class="badge badge-danger">Factory</span>'
         : '<span class="badge badge-warning">Shop</span>';
+      var isRework = r['Resolution'] === 'Rework';
+      var resHtml = isRework
+        ? '<span class="badge badge-success">Rework</span> → <strong>' + escapeHtml(r['Rework Output Item Name'] || '') + '</strong> (' + (r['Rework Output Qty'] || 0) + ' kg, ' + escapeHtml(r['Rework Output Batch ID'] || '') + ')'
+        : '<span class="badge">Write-Off</span>';
       return '<tr>' +
         '<td><strong>' + escapeHtml(id) + '</strong><br><small style="color:var(--color-text-muted);">' + escapeHtml(String(r['Date'] || '').slice(0, 10)) + '</small></td>' +
         '<td>' + locBadge + '</td>' +
         '<td>' + escapeHtml(r['Side'] || '') + '<br><small style="color:var(--color-text-muted);">' + escapeHtml(r['Damage Stage'] || '') + '</small></td>' +
         '<td><strong>' + escapeHtml(r['Item Name'] || '') + '</strong></td>' +
         '<td class="num">' + (r['Quantity'] || 0) + ' ' + escapeHtml(r['Unit'] || '') + '</td>' +
+        '<td>' + resHtml + '</td>' +
         '<td class="num"><strong style="color:var(--color-danger);">' + sfMoney_(r['Loss Amount']) + '</strong></td>' +
         '<td>' + escapeHtml(r['Reason'] || '') + '</td>' +
         '<td><div class="sf-row-actions">' +
-          '<button type="button" class="btn btn-sm" onclick="sfEditDamage_(\'' + escapeHtml(id) + '\')">Edit</button>' +
+          '<button type="button" class="btn btn-sm" onclick="sfOpenEditDamageModal_(\'' + escapeHtml(id) + '\')">Edit</button>' +
           '<button type="button" class="btn btn-sm btn-danger" onclick="sfDeleteDamage_(\'' + escapeHtml(id) + '\')">Delete</button>' +
         '</div></td>' +
       '</tr>';
@@ -914,6 +990,7 @@
         damageStage: 'Raw_Milk_Failed',
         milkPurchaseId: id,
         fullBatch: true,
+        resolution: 'Write_Off',
         reason: reason
       })).then(function (res) {
         showToast('Factory damage ' + res.damageId + ' recorded (' + sfMoney_(res.lossAmount) + ').', 'success');
@@ -1016,33 +1093,35 @@
     }).catch(function (err) { showToast(err.message, 'error'); });
   }
 
-  function sfEditDamage_(id) {
+  function sfOpenEditDamageModal_(id) {
     var d = (sfState.data.damageLogs || []).filter(function (r) { return r['Damage ID'] === id; })[0];
     if (!d) return;
-    runConfirmedAction({
-      type: 'primary',
-      title: 'Edit Damage Reason — ' + id,
-      message: 'Update the reason/note for ' + d['Item Name'] + ' (' + d['Quantity'] + ' ' + d['Unit'] + ', ' + sfMoney_(d['Loss Amount']) + ').',
-      reason: { required: true, visible: true, label: 'Updated Reason *', placeholder: d['Reason'] || 'Enter reason' },
-      confirmLabel: 'Save Reason'
-    }, function (reason) {
-      return withLoader(serverCall('updateDamageLog', authToken, id, { reason: reason, notes: reason })).then(function () {
-        showToast('Damage log ' + id + ' updated.', 'success');
-        sfLoad();
-      });
-    }).catch(function (err) { showToast(err.message, 'error'); });
+    document.getElementById('sfDmgEditId').value = id;
+    document.getElementById('sfDmgEditBadge').textContent = '— ' + id + ' (' + d['Item Name'] + ')';
+    document.getElementById('sfDmgEditDate').value = String(d['Date'] || '').slice(0, 10);
+    document.getElementById('sfDmgEditQtyLabel').textContent = 'Damaged Quantity (' + (d['Unit'] || 'kg') + ') *';
+    document.getElementById('sfDmgEditQty').value = d['Quantity'] || 0;
+    var resVal = d['Resolution'] === 'Rework' ? 'Rework' : 'Write_Off';
+    document.getElementById('sfDmgEditResolution').value = resVal;
+    document.getElementById('sfDmgEditReworkWrap').hidden = resVal !== 'Rework';
+    document.getElementById('sfDmgEditReason').value = d['Reason'] || '';
+    if (d['Rework Output Item Name']) {
+      document.getElementById('sfDmgEditReworkSweet').value = d['Rework Output Item Name'];
+    }
+    document.getElementById('sfDmgEditReworkQty').value = d['Rework Output Qty'] || '';
+    openModal('sfDmgEditModal');
   }
 
   function sfDeleteDamage_(id) {
     runConfirmedAction({
       type: 'danger',
-      title: 'Delete & Reverse Damage ' + id + '?',
-      message: 'Restores Factory or Shop FIFO stock and voids the linked P&L damage write-off expense.',
-      reason: { required: true, visible: true, label: 'Delete Reason *', placeholder: 'Why is this damage entry being deleted?' },
-      confirmLabel: 'Reverse Damage'
+      title: 'Delete & Reverse Damage / Rework ' + id + '?',
+      message: 'Restores Factory or Shop FIFO stock, removes any linked Rework output batch, and voids write-off expenses.',
+      reason: { required: true, visible: true, label: 'Delete Reason *', placeholder: 'Why is this entry being deleted?' },
+      confirmLabel: 'Reverse Entry'
     }, function (reason) {
       return withLoader(serverCall('deleteDamageLog', authToken, id, reason)).then(function () {
-        showToast('Damage ' + id + ' reversed.', 'success');
+        showToast('Damage / Rework ' + id + ' reversed.', 'success');
         sfLoad();
       });
     }).catch(function (err) { showToast(err.message, 'error'); });
@@ -1224,9 +1303,24 @@
 
   document.getElementById('sfFDmgSide').addEventListener('change', sfRenderFactoryDamageDropdown_);
   document.getElementById('sfFDmgStage').addEventListener('change', sfRenderFactoryDamageDropdown_);
+  document.getElementById('sfFDmgResolution').addEventListener('change', function () {
+    var isRework = this.value === 'Rework';
+    document.getElementById('sfFDmgReworkWrap').hidden = !isRework;
+    document.getElementById('sfFDmgSaveBtn').textContent = isRework ? 'Record Factory Rework' : 'Record Factory Damage';
+  });
+  document.getElementById('sfSDmgResolution').addEventListener('change', function () {
+    var isRework = this.value === 'Rework';
+    document.getElementById('sfSDmgReworkWrap').hidden = !isRework;
+    document.getElementById('sfSDmgSaveBtn').textContent = isRework ? 'Record Shop Rework' : 'Record Shop Damage';
+  });
+  document.getElementById('sfDmgEditResolution').addEventListener('change', function () {
+    document.getElementById('sfDmgEditReworkWrap').hidden = this.value !== 'Rework';
+  });
+
   document.getElementById('sfFDmgSaveBtn').addEventListener('click', function () {
     var stage = document.getElementById('sfFDmgStage').value;
     var refId = document.getElementById('sfFDmgRef').value;
+    var resMode = document.getElementById('sfFDmgResolution').value;
     var payload = {
       date: document.getElementById('sfFDmgDate').value,
       side: document.getElementById('sfFDmgSide').value,
@@ -1235,11 +1329,18 @@
       batchId: stage === 'Factory_Finished' ? refId : '',
       qty: document.getElementById('sfFDmgQty').value,
       fullBatch: document.getElementById('sfFDmgFull').checked,
+      resolution: resMode,
+      reworkOutputSweetName: resMode === 'Rework' ? document.getElementById('sfFDmgReworkSweet').value : '',
+      reworkOutputQty: resMode === 'Rework' ? document.getElementById('sfFDmgReworkQty').value : '',
       reason: document.getElementById('sfFDmgReason').value
     };
     withLoader(serverCall('recordFactoryDamage', authToken, payload)).then(function (res) {
-      showToast('Factory Damage ' + res.damageId + ' logged (' + sfMoney_(res.lossAmount) + ').', 'success');
+      var msg = res.resolution === 'Rework'
+        ? 'Factory Rework ' + res.damageId + ' saved → Batch ' + res.reworkBatchId + ' (' + sfMoney_(res.reworkRecoveryValue) + ' recovered).'
+        : 'Factory Damage ' + res.damageId + ' logged (' + sfMoney_(res.lossAmount) + ').';
+      showToast(msg, 'success');
       document.getElementById('sfFDmgQty').value = '';
+      document.getElementById('sfFDmgReworkQty').value = '';
       document.getElementById('sfFDmgReason').value = '';
       document.getElementById('sfFDmgFull').checked = false;
       sfLoad();
@@ -1248,19 +1349,43 @@
 
   document.getElementById('sfSDmgSide').addEventListener('change', sfRenderShopDamageDropdown_);
   document.getElementById('sfSDmgSaveBtn').addEventListener('click', function () {
+    var resMode = document.getElementById('sfSDmgResolution').value;
     var payload = {
       date: document.getElementById('sfSDmgDate').value,
       side: document.getElementById('sfSDmgSide').value,
       productId: document.getElementById('sfSDmgProduct').value,
       qty: document.getElementById('sfSDmgQty').value,
-      reason: document.getElementById('sfSDmgReason').value,
-      notes: document.getElementById('sfSDmgNotes').value
+      resolution: resMode,
+      reworkOutputSweetName: resMode === 'Rework' ? document.getElementById('sfSDmgReworkSweet').value : '',
+      reworkOutputQty: resMode === 'Rework' ? document.getElementById('sfSDmgReworkQty').value : '',
+      reason: document.getElementById('sfSDmgReason').value
     };
     withLoader(serverCall('recordShopDamage', authToken, payload)).then(function (res) {
-      showToast('Shop Damage ' + res.damageId + ' logged (' + sfMoney_(res.lossAmount) + ').', 'success');
+      var msg = res.resolution === 'Rework'
+        ? 'Shop Rework ' + res.damageId + ' saved → Factory Batch ' + res.reworkBatchId + ' (' + sfMoney_(res.reworkRecoveryValue) + ' recovered).'
+        : 'Shop Damage ' + res.damageId + ' logged (' + sfMoney_(res.lossAmount) + ').';
+      showToast(msg, 'success');
       document.getElementById('sfSDmgQty').value = '';
+      document.getElementById('sfSDmgReworkQty').value = '';
       document.getElementById('sfSDmgReason').value = '';
-      document.getElementById('sfSDmgNotes').value = '';
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.getElementById('sfDmgEditSaveBtn').addEventListener('click', function () {
+    var id = document.getElementById('sfDmgEditId').value;
+    var resMode = document.getElementById('sfDmgEditResolution').value;
+    var payload = {
+      date: document.getElementById('sfDmgEditDate').value,
+      qty: document.getElementById('sfDmgEditQty').value,
+      resolution: resMode,
+      reason: document.getElementById('sfDmgEditReason').value,
+      reworkOutputSweetName: resMode === 'Rework' ? document.getElementById('sfDmgEditReworkSweet').value : '',
+      reworkOutputQty: resMode === 'Rework' ? document.getElementById('sfDmgEditReworkQty').value : ''
+    };
+    withLoader(serverCall('updateDamageLog', authToken, id, payload)).then(function () {
+      closeModal('sfDmgEditModal');
+      showToast('Damage / Rework ' + id + ' updated.', 'success');
       sfLoad();
     }).catch(function (err) { showToast(err.message, 'error'); });
   });
