@@ -20,6 +20,8 @@ test('Phase 10: Gemini + Cal minimal pure-white canvas & subtle rose-pink (#be18
   assert.ok(theme.includes('--radius-sm: 8px;'), 'Buttons/inputs must use crisp 8px radius');
   assert.ok(theme.includes('tabular-nums'), 'Numeric columns and KPI values must enforce tabular-nums');
   assert.ok(theme.includes('--duration-modal: 250ms;'), 'Standardized motion tokens must remain present');
+  assert.ok(theme.includes('body.sidebar-collapsed .sidebar'), 'Collapsed sidebar rail rule must be present');
+  assert.ok(theme.includes('.topbar-date-popover:not(.is-open)'), 'Date popover toggle state must be respected');
   assert.equal(theme.includes('linear-gradient('), false, 'Theme must not contain multi-stop AI-slop gradients');
   assert.equal(theme.includes('radial-gradient('), false, 'Theme must not contain radial pink gradients');
 
