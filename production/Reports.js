@@ -1,5 +1,5 @@
 /**
- * Reports.gs
+ * Reports.js
  * ---------------------------------------------------------------------
  * Read-only reporting layer. Every figure is derived live from the sheets
  * another module already owns.
@@ -8,10 +8,9 @@
  *   - getBalanceSheetReport() includes Factory Inventory (Unconsumed Milk
  *     + Factory Sweets Stock + Factory Doi Stock) as a live Current Asset
  *     so Assets === Liabilities + Equity holds to 0.00 across all factory
- *     purchases, production batches, dispatches, and 4-way damages.
+ *     purchases, production batches, dispatches, and 4-way damages/reworks.
  *   - getSweetFactoryReport() provides a printable date-range operational
- *     & damage report covering Sweets/Doi Milk, Chhana/Misti/6-Pot Doi
- *     output, Dispatches, and 4-Way Factory/Shop Damage breakdown.
+ *     & damage/rework report.
  * ---------------------------------------------------------------------
  */
 
@@ -820,11 +819,6 @@ function getProfitReport(token, filters) {
 
 // ----------------------------------------- Sweet Factory & Damage Report
 
-/**
- * Date-range operational & 4-way damage report for Nobabi Sweets ERP:
- * Sweets & Doi Milk buying, Chhana/Misti/6-Pot Doi production, Dispatches
- * to Shop, and Factory vs. Shop Damage breakdown.
- */
 function getSweetFactoryReport(token, filters) {
   try {
     requirePermission_(token, 'reports', 'view');
@@ -873,6 +867,7 @@ function getSweetFactoryReport(token, filters) {
       shopDoiDamageLoss: 0,
       shopDamageLoss: 0,
       totalDamageLoss: 0,
+      reworkRecoveredValue: 0,
       liveFactoryInventoryValue: typeof getFactoryInventoryValue_ === 'function' ? getFactoryInventoryValue_() : 0
     };
 
@@ -889,7 +884,8 @@ function getSweetFactoryReport(token, filters) {
           dispatchedSweetKg: 0,
           dispatchedDoiPcs: 0,
           factoryDamageLoss: 0,
-          shopDamageLoss: 0
+          shopDamageLoss: 0,
+          reworkRecoveredValue: 0
         };
       }
       return byDay[dateStr];
@@ -1016,10 +1012,10 @@ function getSweetFactoryReport(token, filters) {
     totals.totalDispatchCost = roundMoney_(totals.sweetDispatchCost + totals.doiDispatchCost);
 
     const damageBuckets = {
-      'Factory|Doi':    { label: 'Factory Damage - Doi',    location: 'Factory', side: 'Doi',    entries: 0, milkKg: 0, finishedQty: 0, unit: 'pcs', lossAmount: 0 },
-      'Factory|Sweets': { label: 'Factory Damage - Sweets', location: 'Factory', side: 'Sweets', entries: 0, milkKg: 0, finishedQty: 0, unit: 'kg',  lossAmount: 0 },
-      'Shop|Sweets':    { label: 'Shop Damage - Sweets',    location: 'Shop',    side: 'Sweets', entries: 0, milkKg: 0, finishedQty: 0, unit: 'kg',  lossAmount: 0 },
-      'Shop|Doi':       { label: 'Shop Damage - Doi',       location: 'Shop',    side: 'Doi',    entries: 0, milkKg: 0, finishedQty: 0, unit: 'pcs', lossAmount: 0 }
+      'Factory|Doi':    { label: 'Factory Damage - Doi',    location: 'Factory', side: 'Doi',    entries: 0, milkKg: 0, finishedQty: 0, unit: 'pcs', lossAmount: 0, reworkRecoveryValue: 0 },
+      'Factory|Sweets': { label: 'Factory Damage - Sweets', location: 'Factory', side: 'Sweets', entries: 0, milkKg: 0, finishedQty: 0, unit: 'kg',  lossAmount: 0, reworkRecoveryValue: 0 },
+      'Shop|Sweets':    { label: 'Shop Damage - Sweets',    location: 'Shop',    side: 'Sweets', entries: 0, milkKg: 0, finishedQty: 0, unit: 'kg',  lossAmount: 0, reworkRecoveryValue: 0 },
+      'Shop|Doi':       { label: 'Shop Damage - Doi',       location: 'Shop',    side: 'Doi',    entries: 0, milkKg: 0, finishedQty: 0, unit: 'pcs', lossAmount: 0, reworkRecoveryValue: 0 }
     };
 
     const damageLogRows = damages.map(function (dmg) {
@@ -1027,13 +1023,18 @@ function getSweetFactoryReport(token, filters) {
       const loc = dmg['Location'] === 'Shop' ? 'Shop' : 'Factory';
       const side = dmg['Side'] === 'Doi' ? 'Doi' : 'Sweets';
       const stage = String(dmg['Damage Stage'] || '');
+      const resolution = String(dmg['Resolution'] || 'Write_Off');
       const qty = Number(dmg['Quantity']) || 0;
       const loss = Number(dmg['Loss Amount']) || 0;
+      const rec = Number(dmg['Rework Recovery Value']) || 0;
       const d = dayBucket_(day);
       const bucket = damageBuckets[loc + '|' + side];
 
       bucket.entries++;
       bucket.lossAmount = roundMoney_(bucket.lossAmount + loss);
+      bucket.reworkRecoveryValue = roundMoney_(bucket.reworkRecoveryValue + rec);
+      totals.reworkRecoveredValue = roundMoney_(totals.reworkRecoveredValue + rec);
+      d.reworkRecoveredValue = roundMoney_(d.reworkRecoveredValue + rec);
 
       if (loc === 'Factory') {
         totals.factoryDamageLoss = roundMoney_(totals.factoryDamageLoss + loss);
@@ -1078,10 +1079,15 @@ function getSweetFactoryReport(token, filters) {
         location: loc,
         side: side,
         stage: stage,
+        resolution: resolution,
         itemName: dmg['Item Name'] || '',
         qty: qty,
         unit: dmg['Unit'] || (side === 'Doi' ? 'pcs' : 'kg'),
         lossAmount: loss,
+        reworkRecoveryValue: rec,
+        reworkOutputBatchId: dmg['Rework Output Batch ID'] || '',
+        reworkOutputItemName: dmg['Rework Output Item Name'] || '',
+        reworkOutputQty: Number(dmg['Rework Output Qty']) || 0,
         reason: dmg['Reason'] || ''
       };
     }).sort(function (a, b) {
@@ -1103,7 +1109,8 @@ function getSweetFactoryReport(token, filters) {
         milkKg: b.milkKg,
         finishedQty: b.finishedQty,
         qtySummary: parts.length ? parts.join(' + ') : '0',
-        lossAmount: b.lossAmount
+        lossAmount: b.lossAmount,
+        reworkRecoveryValue: b.reworkRecoveryValue
       };
     });
 
