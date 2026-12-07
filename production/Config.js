@@ -8,8 +8,9 @@
  *
  * Nobabi Sweets ERP extension:
  *   - Rebrands default app/shop labels to Nobabi Sweets (নবাবী সুইটস).
- *   - Adds 5 additive sheets for KISS Sweets & Doi Factory operations,
- *     Factory-to-Shop Dispatch, and 4-way Factory/Shop Damage & Rework tracking.
+ *   - Adds 6 additive sheets for KISS Sweets & Doi Factory operations,
+ *     Factory-to-Shop Dispatch, 4-way Factory/Shop Damage & Rework,
+ *     and Gwala Dadon (Supplier Advance) & Settlement ledger.
  * ---------------------------------------------------------------------
  */
 
@@ -67,12 +68,13 @@ const CONFIG = {
     VENDOR_RETURNS: "Vendor Returns",
     VENDOR_ISSUES: "Vendor Issues",
     VENDOR_RETURNS_RECEIVED: "Vendor Returns Received",
-    // ---- Nobabi Sweets Factory & Damage Module (additive) ----
+    // ---- Nobabi Sweets Factory, Damage & Gwala Dadon Module (additive) ----
     FACTORY_MILK_PURCHASES: "Factory Milk Purchases",
     FACTORY_SWEET_BATCHES: "Factory Sweet Batches",
     FACTORY_DOI_BATCHES: "Factory Doi Batches",
     FACTORY_DISPATCHES: "Factory Dispatches",
     DAMAGE_LOGS: "Damage Logs",
+    GWALA_DADON: "Gwala Dadon",
   },
 
   // ---- Column headers, in the exact order they'll appear on sheet ----
@@ -792,7 +794,7 @@ const CONFIG = {
       "Deleted At",
       "Delete Reason",
     ],
-    // ---- Nobabi Sweets Factory & Damage Module ----
+    // ---- Nobabi Sweets Factory, Damage & Gwala Dadon Module ----
     FACTORY_MILK_PURCHASES: [
       "Milk Purchase ID",
       "Date",
@@ -912,7 +914,6 @@ const CONFIG = {
       "Deleted By",
       "Deleted At",
       "Delete Reason",
-      // Additive Rework support (self-healing via getSheetHeaders_)
       "Resolution",
       "Rework Qty",
       "Rework Output Batch ID",
@@ -921,6 +922,33 @@ const CONFIG = {
       "Rework Output Qty",
       "Rework Output Unit",
       "Rework Recovery Value",
+    ],
+    GWALA_DADON: [
+      "Dadon ID",
+      "Date",
+      "Supplier ID",
+      "Supplier Name",
+      "Entry Type",
+      "Debit",
+      "Credit",
+      "Cash Paid",
+      "Total Settled",
+      "Payment Method",
+      "Bank Account ID",
+      "Bank Account Name",
+      "Balance After",
+      "Period From",
+      "Period To",
+      "Notes",
+      "Created By",
+      "Created At",
+      "Is Backdated",
+      "Backdated Days",
+      "Backdated Reason",
+      "Is Deleted",
+      "Deleted By",
+      "Deleted At",
+      "Delete Reason",
     ],
   },
 
@@ -969,6 +997,7 @@ const CONFIG = {
     FACTORY_DOI_BATCHES: "DOI",
     FACTORY_DISPATCHES: "DSP",
     DAMAGE_LOGS: "DMG",
+    GWALA_DADON: "DAD",
   },
   ID_PAD_LENGTH: 6,
 
@@ -991,12 +1020,12 @@ const CONFIG = {
     "Invoice Terms": "[]",
     "Invoice Payment Terms Days": "0",
     "Invoice Payment Terms Text": "",
-    "Invoice Footer": "\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6 \u2014 \u0986\u09AA\u09A8\u09BE\u09B0 \u0986\u09B8\u09CD\u09A5\u09BE \u0986\u09AE\u09BE\u09A6\u09C7\u09B0 \u0985\u0997\u09CD\u09B0\u09AF\\u09BE\\u09A4\\u09CD\\u09B0\\u09BE\\u09B0 \\u09B6\\u0995\\u09CD\\u09A4\\u09BF",
+    "Invoice Footer": "ধন্যবাদ — আপনার আস্থা আমাদের অগ্রযাত্রার শক্তি",
     "Invoice Proprietor Name": "",
     "Invoice Proprietor Paragraph": "",
-    "Invoice Title": "\u099A\u09BE\u09B2\u09BE\u09A8",
+    "Invoice Title": "চালান",
     "Invoice Show Bismillah": "true",
-    "Invoice Bismillah Text": "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0647\u0650 \u0627\u0644\u0631\u064E\u0651\u062D\u0652\u0645\\u0670\\u0646\\u0650 \\u0627\\u0644\\u0631\\u064E\\u0651\\u062D\\u0650\\u064A\\u0652\\u0645\\u0650",
+    "Invoice Bismillah Text": "بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيْمِ",
     "Invoice Show Signature": "true",
     "Drive Folder Id": "",
     Timezone: "Asia/Dhaka",
