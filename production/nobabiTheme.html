@@ -1,18 +1,16 @@
 <style>
   /* =====================================================================
    * Nobabi Sweets ERP — Minimal White & Subtle Rose-Pink Design System
-   * Inspired by gemini.google.com (minimal color, pure white canvas) and
-   * Cal.com (1px hairline geometry, calm typography, zero decorative clutter).
+   * Inspired by gemini.google.com (minimal color, pure white canvas,
+   * clean Gemini rail sidebar) and Cal.com (1px hairline geometry).
    * ===================================================================== */
   :root {
-    /* Single Subtle Rose-Pink Accent (used in < 5% of viewport) */
     --color-primary: #be185d;
     --color-primary-dark: #9d174d;
     --color-primary-light: #fdf2f6;
     --color-accent: #be185d;
     --color-accent-soft: #f8f9fa;
 
-    /* Pure White & Neutral Surface Hierarchy */
     --color-bg: #ffffff;
     --color-surface: #ffffff;
     --color-surface-subtle: #f8f9fa;
@@ -20,12 +18,10 @@
     --color-border: #e5e7eb;
     --color-border-strong: #dadce0;
 
-    /* Calm Monochrome Ink Hierarchy */
     --color-text: #1f1f1f;
     --color-text-secondary: #444746;
     --color-text-muted: #5f6368;
 
-    /* Muted Semantic Tones (badges & ledger deltas only) */
     --color-success: #137333;
     --color-success-light: #e6f4ea;
     --color-danger: #c5221f;
@@ -33,13 +29,11 @@
     --color-warning: #b06000;
     --color-warning-light: #fef7e0;
 
-    /* Crisp Architectural Radii (pills reserved for status badges only) */
     --radius: 12px;
     --radius-sm: 8px;
     --radius-xs: 6px;
     --radius-pill: 9999px;
 
-    /* Standardized Motion Tokens */
     --duration-fast: 100ms;
     --duration-normal: 150ms;
     --duration-dropdown: 200ms;
@@ -84,14 +78,67 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* ---- Sidebar & Topbar (Gemini Calm White Chrome) ---- */
+  /* ---- Gemini-Style Sidebar & Collapse/Expand Toggle ---- */
   .sidebar {
     background: var(--color-surface-subtle) !important;
     border-right: 1px solid var(--color-border) !important;
   }
 
   .sidebar-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     border-bottom: 1px solid var(--color-border);
+  }
+
+  .sidebar-collapse-btn {
+    margin-left: auto;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  body.sidebar-collapsed .sidebar {
+    width: 68px !important;
+    min-width: 68px !important;
+  }
+
+  body.sidebar-collapsed .sidebar-header {
+    justify-content: center;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  body.sidebar-collapsed .shop-name,
+  body.sidebar-collapsed .sidebar-footer,
+  body.sidebar-collapsed .nav-item .bn-hint,
+  body.sidebar-collapsed .nav-group-label,
+  body.sidebar-collapsed .nav-arrow {
+    display: none !important;
+  }
+
+  body.sidebar-collapsed .sidebar-collapse-btn {
+    margin-left: 0;
+    width: 28px;
+    height: 28px;
+  }
+
+  body.sidebar-collapsed .sidebar-collapse-btn svg {
+    transform: rotate(180deg);
+  }
+
+  body.sidebar-collapsed .nav-item {
+    justify-content: center;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
+  body.sidebar-collapsed .nav-item > span:not(.nav-icon) {
+    display: none !important;
   }
 
   .logo-mark,
@@ -103,6 +150,7 @@
     box-shadow: none !important;
     font-weight: 700 !important;
     letter-spacing: -0.02em;
+    flex-shrink: 0;
   }
 
   .shop-name,
@@ -111,10 +159,19 @@
     font-weight: 600 !important;
   }
 
+  /* ---- Topbar Layout & Controls (Gemini Clean Bar) ---- */
   .topbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     background: var(--color-surface) !important;
     backdrop-filter: none !important;
     border-bottom: 1px solid var(--color-border) !important;
+  }
+
+  .topbar-title-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .topbar-title,
@@ -123,10 +180,48 @@
     font-size: 18px !important;
     font-weight: 600 !important;
     letter-spacing: -0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-date-box {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .topbar-date-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 60;
+    min-width: 220px;
+    padding: 10px 12px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-md);
+  }
+
+  .topbar-date-popover[hidden],
+  .topbar-date-popover:not(.is-open) {
+    display: none !important;
+  }
+
+  .topbar .icon-btn {
+    flex-shrink: 0;
+    width: auto;
+    height: 36px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
   }
 
   .nav-item {
-    border-radius: var(--radius-sm) !important;
+    border-radius: 9999px !important;
     color: var(--color-text-secondary) !important;
     font-weight: 500;
     transition: background-color var(--duration-modal) var(--ease-standard),
@@ -151,7 +246,6 @@
   }
 
   /* ---- Buttons: Crisp 8px Radius, Zero Gradients, Zero Drop Shadows ---- */
-  button,
   .btn,
   .btn-primary,
   .btn-secondary,
@@ -219,7 +313,6 @@
     transform: none !important;
   }
 
-  /* Inside confirmation modals, make primary confirm-delete button solid */
   .modal-footer .btn-danger,
   .confirm-action-footer .btn-danger {
     background: var(--color-danger) !important;
