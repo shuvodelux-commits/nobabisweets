@@ -82,6 +82,7 @@
   .sidebar {
     background: var(--color-surface-subtle) !important;
     border-right: 1px solid var(--color-border) !important;
+    overflow-x: hidden;
   }
 
   .sidebar-header {
@@ -97,7 +98,7 @@
     width: 32px;
     height: 32px;
     padding: 0;
-    display: inline-flex;
+    display: inline-flex !important;
     align-items: center;
     justify-content: center;
   }
@@ -105,12 +106,20 @@
   body.sidebar-collapsed .sidebar {
     width: 68px !important;
     min-width: 68px !important;
+    flex: 0 0 68px !important;
   }
 
   body.sidebar-collapsed .sidebar-header {
     justify-content: center;
-    padding-left: 8px;
-    padding-right: 8px;
+    gap: 4px;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  body.sidebar-collapsed .logo-mark {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 11px !important;
   }
 
   body.sidebar-collapsed .shop-name,
@@ -123,8 +132,8 @@
 
   body.sidebar-collapsed .sidebar-collapse-btn {
     margin-left: 0;
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
   }
 
   body.sidebar-collapsed .sidebar-collapse-btn svg {
@@ -190,7 +199,16 @@
     flex-shrink: 0;
   }
 
-  .topbar-date-popover {
+  /* Keep the date popover hidden unless explicitly opened via .is-open (or [aria-expanded="true"]) */
+  .topbar-date-popover,
+  .topbar-date-popover[hidden],
+  .topbar-date-popover:not(.is-open) {
+    display: none !important;
+  }
+
+  .topbar-date-box:has(#topbarDateToggle[aria-expanded="true"]) .topbar-date-popover,
+  .topbar-date-popover.is-open {
+    display: block !important;
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
@@ -201,11 +219,6 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-sm);
     box-shadow: var(--shadow-md);
-  }
-
-  .topbar-date-popover[hidden],
-  .topbar-date-popover:not(.is-open) {
-    display: none !important;
   }
 
   .topbar .icon-btn {
