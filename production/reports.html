@@ -280,19 +280,19 @@
       <div class="stat-value" id="rsfDispatchCost">--</div>
       <div class="rpt-sf-sub" id="rsfLiveFactoryVal">--</div>
     </div>
-    <div class="stat-card" style="border-left:4px solid var(--color-danger);">
+    <div class="stat-card">
       <div class="stat-label">Factory Damage Loss <span class="bn-hint">কারখানায় নষ্ট</span></div>
-      <div class="stat-value" id="rsfFactoryDmg" style="color:var(--color-danger);">--</div>
+      <div class="stat-value" id="rsfFactoryDmg">--</div>
       <div class="rpt-sf-sub" id="rsfFactoryDmgSub">--</div>
     </div>
-    <div class="stat-card" style="border-left:4px solid var(--color-warning);">
+    <div class="stat-card">
       <div class="stat-label">Shop Unsold Damage <span class="bn-hint">দোকানে নষ্ট</span></div>
-      <div class="stat-value" id="rsfShopDmg" style="color:var(--color-danger);">--</div>
+      <div class="stat-value" id="rsfShopDmg">--</div>
       <div class="rpt-sf-sub" id="rsfShopDmgSub">--</div>
     </div>
-    <div class="stat-card" style="border-left:4px solid var(--color-primary);">
+    <div class="stat-card">
       <div class="stat-label">Total Damage Loss <span class="bn-hint">মোট ড্যামেজ ক্ষতি</span></div>
-      <div class="stat-value" id="rsfTotalDmg" style="color:var(--color-danger);">--</div>
+      <div class="stat-value" id="rsfTotalDmg">--</div>
       <div class="rpt-sf-sub">Factory + Shop Combined</div>
     </div>
   </div>
@@ -619,7 +619,7 @@
                '<td>' + escapeHtml(b.side) + '</td>' +
                '<td class="num">' + b.entries + '</td>' +
                '<td class="num">' + escapeHtml(b.qtySummary) + '</td>' +
-               '<td class="num"><strong style="color:var(--color-danger);">' + rptMoney_(b.lossAmount) + '</strong></td>';
+               '<td class="num"><strong>' + rptMoney_(b.lossAmount) + '</strong></td>';
       });
 
       rptFill_('rsfDoiTypeBody', d.doiByType, function (r) {
@@ -664,7 +664,7 @@
                '<td>' + escapeHtml(r.side + ' (' + r.stage + ')') + '</td>' +
                '<td><strong>' + escapeHtml(r.itemName) + '</strong></td>' +
                '<td class="num">' + r.qty + ' ' + escapeHtml(r.unit) + '</td>' +
-               '<td class="num"><strong style="color:var(--color-danger);">' + rptMoney_(r.lossAmount) + '</strong></td>' +
+               '<td class="num"><strong>' + rptMoney_(r.lossAmount) + '</strong></td>' +
                '<td>' + escapeHtml(r.reason) + '</td>';
       }, 'rsfDmgLogEmpty');
     });

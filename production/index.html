@@ -4,7 +4,7 @@
   <base target="_top">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#d81b60">
+  <meta name="theme-color" content="#ffffff">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -22,17 +22,15 @@
   <div class="modal-overlay" id="posSessionModal" hidden>
     <div class="modal pos-session-modal">
       <div class="modal-header">
-        <h3>Cash Session <span class="bn-hint" style="display:inline;">— ক্যাশ সেশন</span></h3>
-        <button class="modal-close" onclick="closeModal('posSessionModal')">&#10005;</button>
+        <h3>Cash Session <span class="bn-hint" style="display:inline;">— ক্যাশ বাক্স</span></h3>
+        <button type="button" class="modal-close" onclick="closeModal('posSessionModal')">&#10005;</button>
       </div>
       <div class="modal-body">
-        <div id="posNoSessionCard" class="pos-session-start-card" hidden>
-          <div class="pos-session-modal-status is-closed"><strong>Closed</strong></div>
-          <p class="pos-session-help">Enter the opening drawer cash, add an optional note, then start the day.</p>
-          <div class="pos-session-start-grid">
-            <div><label>Opening Cash <span class="bn-hint" style="display:inline;">— শুরুর টাকা</span></label><input id="posOpeningCash" type="number" min="0" step="0.01" value="0"></div>
-            <div><label>Note <span class="bn-hint" style="display:inline;">— নোট</span></label><input id="posOpeningNote" type="text" placeholder="Optional"></div>
-            <button class="btn btn-primary" id="posStartSessionBtn">Start Day</button>
+        <div id="posNoSessionBanner" class="pos-session-prompt" hidden>
+          <p class="pos-session-prompt-text">Open a cash session before recording sales, purchases, expenses, or payments.</p>
+          <div class="pos-session-start-row">
+            <input id="posOpeningCash" type="number" min="0" step="0.01" placeholder="Opening cash in drawer">
+            <button type="button" class="btn btn-primary" id="posStartSessionBtn">Start Session</button>
           </div>
           <div class="field-error" id="posStartSessionError"></div>
         </div>
@@ -40,23 +38,21 @@
         <div id="posSessionBanner" class="pos-session-detail-panel" hidden>
           <div class="session-mobile-head">
             <div class="session-mobile-status">
-              <span class="session-status-dot"></span>
-              <strong id="posSessionDetailStatus">Open</strong>
-              <span id="posBannerOpenedAt"></span>
+              <span class="session-status-dot" aria-hidden="true"></span>
+              <span>Session open</span>
+            </div>
+            <div class="session-mobile-expected">
+              <span>Expected</span>
+              <strong id="posExpectedCashMobile">0</strong>
             </div>
           </div>
-          <div class="session-mobile-metrics">
-            <div><span>Opening</span><strong id="posBannerOpening"></strong></div>
-            <div><span>Cash In</span><strong id="posBannerIn"></strong></div>
-            <div><span>Cash Out</span><strong id="posBannerOut"></strong></div>
-            <div><span>Expected</span><strong id="posBannerExpected"></strong></div>
+          <div class="session-bar">
+            <span>Session open &middot; Opening <strong id="posSessOpening">0</strong></span>
+            <span>Sales <strong id="posSessSales">0</strong></span>
+            <span>Expected cash <strong id="posSessExpected">0</strong></span>
+            <button type="button" class="btn btn-sm" id="posOpenCloseBtn">Close Day</button>
           </div>
-          <div class="pos-session-note-row"><span>Note</span><strong id="posSessionDetailNote">—</strong></div>
         </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn" onclick="closeModal('posSessionModal')">Close</button>
-        <button class="btn btn-primary" id="posCloseSessionBtn" hidden>Close Day</button>
       </div>
     </div>
   </div>
@@ -64,19 +60,19 @@
   <!-- ===== Close Day modal ===== -->
   <div class="modal-overlay" id="posCloseModal" hidden>
     <div class="modal">
-      <div class="modal-header"><h3>Close Cash Session <span class="bn-hint" style="display:inline;">— দিনের হিসাব বন্ধ করুন</span></h3><button class="modal-close" onclick="closeModal('posCloseModal')">&#10005;</button></div>
+      <div class="modal-header"><h3>Close Cash Session <span class="bn-hint" style="display:inline;">— দিন শেষে ক্যাশ মিলানো</span></h3><button class="modal-close" onclick="closeModal('posCloseModal')">&#10005;</button></div>
       <div class="modal-body">
-        <p style="font-size:13px; color:var(--color-text-muted);">Expected in drawer <span class="bn-hint" style="display:inline;">— ড্রয়ারে থাকার কথা</span>: <strong id="posCloseExpected"></strong></p>
-        <label>Counted Cash (what you actually count in the drawer) <span class="bn-hint" style="display:inline;">— গুনে দেখা টাকা</span></label>
-        <input id="posCountedCash" type="number" min="0" step="0.01">
-        <div style="height:10px;"></div>
-        <label>Note <span class="bn-hint" style="display:inline;">— নোট</span></label>
-        <input id="posCloseNote" type="text" placeholder="Optional">
-        <div class="field-error" id="posCloseError"></div>
+        <div class="form-grid">
+          <div><label>Opening Cash</label><div id="pcOpening" style="font-weight:600;"></div></div>
+          <div><label>Expected Cash</label><div id="pcExpected" style="font-weight:600;"></div></div>
+          <div><label>Counted Cash in Drawer * <span class="bn-hint">হাতে গোনা ক্যাশ</span></label><input id="pcCounted" type="number" min="0" step="0.01"></div>
+          <div><label>Variance (Counted - Expected) <span class="bn-hint">কম বা বেশি</span></label><div id="pcVariance" style="font-weight:600;">0</div></div>
+          <div class="full"><label>Notes <span class="bn-hint">মন্তব্য</span></label><input id="pcNotes" type="text" placeholder="Explain any variance"></div>
+        </div>
       </div>
       <div class="modal-footer">
         <button class="btn" onclick="closeModal('posCloseModal')">Cancel</button>
-        <button class="btn btn-primary" id="posCloseConfirmBtn">Close Day</button>
+        <button class="btn btn-primary" id="pcSubmitBtn">Close Session</button>
       </div>
     </div>
   </div>
@@ -98,16 +94,15 @@
 
     <div class="main">
       <header class="topbar">
-        <button id="menuToggle" class="icon-btn" aria-label="Toggle menu">
-          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        <button id="menuBtn" class="icon-btn" title="Menu" aria-label="Menu">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </button>
-        <div class="topbar-title" id="pageTitle" role="heading" aria-level="1">Dashboard</div>
-        <div class="topbar-date" id="topbarDate">
-          <button class="topbar-date-toggle" id="topbarDateToggle" type="button" aria-label="Show Bangla and Hijri dates" aria-haspopup="true" aria-expanded="false">
-            <span id="englishDateView"></span>
-            <svg class="topbar-date-chevron" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 7.5 10 12l5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="topbar-title-wrap"><h1 class="topbar-title" id="pageTitle">Dashboard</h1><span class="bn-hint topbar-bn-hint" id="pageTitleBn"></span></div>
+        <div class="topbar-date-box" id="topbarDateBox">
+          <button type="button" class="topbar-date-toggle" id="topbarDateToggle" aria-expanded="false" aria-controls="topbarDatePopover" aria-label="Show Bengali and Hijri dates">
+            <span class="topbar-date-row topbar-date-primary"><span class="topbar-date-label">তারিখ</span><strong id="englishDateView"></strong></span>
           </button>
-          <div class="topbar-date-popover" id="topbarDatePopover" role="dialog" aria-label="Bangla and Hijri dates" hidden>
+          <div class="topbar-date-popover" id="topbarDatePopover" role="tooltip">
             <div class="topbar-date-row"><span class="topbar-date-label">বাংলা</span><strong id="banglaDateView"></strong></div>
             <div class="topbar-date-row"><span class="topbar-date-label">হিজরি</span><strong id="arabicDateView"></strong></div>
           </div>
@@ -116,7 +111,8 @@
                 title="Cash Session" aria-label="Cash Session" aria-haspopup="dialog"
                 aria-controls="posSessionModal" hidden>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path d="M4 7h16v12H4zM7 4h10v3M8 12h8M8 15h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
           </svg>
           <span class="topbar-cash-session-label">Cash Session</span>
           <span class="topbar-cash-session-status is-closed" id="cashSessionTopbarStatus">Closed</span>
@@ -134,13 +130,14 @@
         <div class="tabs" id="subNav" hidden></div>
 
         <section class="page" id="page-noAccess" data-page="noAccess" hidden>
-          <div class="card"><h3>No access</h3><p>You do not have permission to open any module. Ask an administrator to assign a role permission.</p></div>
+          <div class="card" style="max-width:440px;">
+            <h3 style="margin-bottom:6px;">No access <span class="bn-hint" style="display:inline;">— অনুমতি নেই</span></h3>
+            <p class="stat-label" style="margin:0;">Your role does not have permission to open any modules yet. Ask an Administrator to enable the modules you need under <strong>Settings &rarr; Roles</strong>.</p>
+          </div>
         </section>
-        <section class="page" id="page-dashboard" data-page="dashboard">
+
+        <section class="page" id="page-dashboard" data-page="dashboard" hidden>
           <?!= include('dashboard'); ?>
-        </section>
-        <section class="page" id="page-pos" data-page="pos" hidden>
-          <?!= include('pos'); ?>
         </section>
         <section class="page" id="page-posv2" data-page="posv2" hidden>
           <?!= include('posv2'); ?>
@@ -166,18 +163,6 @@
         <section class="page" id="page-purchase" data-page="purchase" hidden>
           <?!= include('purchase'); ?>
         </section>
-        <section class="page" id="page-suppliers" data-page="suppliers" hidden>
-          <?!= include('suppliers'); ?>
-        </section>
-        <section class="page" id="page-supplierLedger" data-page="supplierLedger" hidden>
-          <?!= include('supplierLedger'); ?>
-        </section>
-        <section class="page" id="page-vendorWorkspace" data-page="vendorWorkspace" hidden>
-          <?!= include('vendorWorkspace'); ?>
-        </section>
-        <section class="page" id="page-vendors" data-page="vendors" hidden>
-          <?!= include('vendors'); ?>
-        </section>
         <section class="page" id="page-products" data-page="products" hidden>
           <?!= include('products'); ?>
         </section>
@@ -187,17 +172,23 @@
         <section class="page" id="page-customerLedger" data-page="customerLedger" hidden>
           <?!= include('customerLedger'); ?>
         </section>
-        <section class="page" id="page-reports" data-page="reports" hidden>
-          <?!= include('reports'); ?>
+        <section class="page" id="page-suppliers" data-page="suppliers" hidden>
+          <?!= include('suppliers'); ?>
         </section>
-        <section class="page" id="page-settings" data-page="settings" hidden>
-          <?!= include('settings'); ?>
+        <section class="page" id="page-supplierLedger" data-page="supplierLedger" hidden>
+          <?!= include('supplierLedger'); ?>
         </section>
-        <section class="page" id="page-invoiceDesign" data-page="invoiceDesign" hidden>
-          <?!= include('invoiceDesign'); ?>
+        <section class="page" id="page-vendors" data-page="vendors" hidden>
+          <?!= include('vendors'); ?>
+        </section>
+        <section class="page" id="page-vendorWorkspace" data-page="vendorWorkspace" hidden>
+          <?!= include('vendorWorkspace'); ?>
         </section>
         <section class="page" id="page-bank" data-page="bank" hidden>
           <?!= include('bank'); ?>
+        </section>
+        <section class="page" id="page-expenseReports" data-page="expenseReports" hidden>
+          <?!= include('expenseReport'); ?>
         </section>
         <section class="page" id="page-expense" data-page="expense" hidden>
           <?!= include('expense'); ?>
@@ -208,23 +199,29 @@
         <section class="page" id="page-expenseCategories" data-page="expenseCategories" hidden>
           <?!= include('expenseCategory'); ?>
         </section>
-        <section class="page" id="page-expenseReports" data-page="expenseReports" hidden>
-          <?!= include('expenseReport'); ?>
-        </section>
         <section class="page" id="page-expensePayees" data-page="expensePayees" hidden>
           <?!= include('expensePayees'); ?>
         </section>
         <section class="page" id="page-finance" data-page="finance" hidden>
           <?!= include('finance'); ?>
         </section>
-        <section class="page" id="page-financeLedger" data-page="financeLedger" hidden>
-          <?!= include('financeLedger'); ?>
-        </section>
         <section class="page" id="page-financePersonLedger" data-page="financePersonLedger" hidden>
           <?!= include('financePersonLedger'); ?>
         </section>
+        <section class="page" id="page-financeLedger" data-page="financeLedger" hidden>
+          <?!= include('financeLedger'); ?>
+        </section>
         <section class="page" id="page-daybook" data-page="daybook" hidden>
           <?!= include('daybook'); ?>
+        </section>
+        <section class="page" id="page-reports" data-page="reports" hidden>
+          <?!= include('reports'); ?>
+        </section>
+        <section class="page" id="page-settings" data-page="settings" hidden>
+          <?!= include('settings'); ?>
+        </section>
+        <section class="page" id="page-invoiceDesign" data-page="invoiceDesign" hidden>
+          <?!= include('invoiceDesign'); ?>
         </section>
         <section class="page" id="page-cashReconciliation" data-page="cashReconciliation" hidden>
           <?!= include('cashReconciliation'); ?>
@@ -246,16 +243,15 @@
       <button type="button" class="mobile-nav-item" data-mobile-page="more" onclick="openMobileMore_()"><span class="mobile-nav-more-icon" aria-hidden="true">•••</span><span>More</span></button>
     </nav>
 
-    <div id="mobileMoreSheet" class="mobile-more-overlay" hidden>
-      <button type="button" class="mobile-more-backdrop" aria-label="Close menu" onclick="closeMobileMore_()"></button>
-      <section class="mobile-more-sheet" role="dialog" aria-modal="true" aria-labelledby="mobileMoreTitle">
-        <div class="mobile-sheet-handle" aria-hidden="true"></div>
+    <div id="mobileMoreSheet" class="mobile-more-sheet" hidden>
+      <div class="mobile-more-backdrop" onclick="closeMobileMore_()"></div>
+      <div class="mobile-more-panel" role="dialog" aria-modal="true" aria-label="More pages">
         <div class="mobile-more-header">
-          <div><h3 id="mobileMoreTitle">More</h3><span class="bn-hint">সব মডিউল</span></div>
-          <button type="button" class="modal-close mobile-sheet-close" onclick="closeMobileMore_()" aria-label="Close">&#10005;</button>
+          <strong>All Modules</strong>
+          <button type="button" class="icon-btn" aria-label="Close" onclick="closeMobileMore_()">&#10005;</button>
         </div>
-        <div id="mobileMoreList" class="mobile-more-list"></div>
-      </section>
+        <div class="mobile-more-list" id="mobileMoreList"></div>
+      </div>
     </div>
 
   </div>
@@ -263,21 +259,24 @@
   <div class="confirm-action-overlay" id="confirmActionModal" hidden>
     <section class="confirm-action-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmActionTitle">
       <div class="confirm-action-header">
-        <h3 id="confirmActionTitle">Confirm action</h3>
-        <button type="button" class="modal-close" id="confirmActionClose" aria-label="Cancel">&#10005;</button>
+        <div class="confirm-action-icon" id="confirmActionIcon" aria-hidden="true">!</div>
+        <div class="confirm-action-heading">
+          <h3 id="confirmActionTitle">Confirm action</h3>
+          <p class="confirm-action-subtitle" id="confirmActionSubtitle" hidden></p>
+        </div>
       </div>
       <div class="confirm-action-body">
-        <p id="confirmActionMessage" class="confirm-action-message"></p>
-        <div id="confirmActionDetails" class="confirm-action-details"></div>
-        <label class="field confirm-action-reason" id="confirmActionReasonRow" hidden>
-          <span id="confirmActionReasonLabel">Reason</span>
-          <textarea id="confirmActionReason" rows="3" maxlength="200" placeholder="Enter reason..."></textarea>
-          <span class="field-error" id="confirmActionReasonError"></span>
-        </label>
+        <p class="confirm-action-message" id="confirmActionMessage"></p>
+        <div class="confirm-action-summary" id="confirmActionSummary" hidden></div>
+        <div class="confirm-action-reason" id="confirmActionReasonWrap" hidden>
+          <label for="confirmActionReasonInput" id="confirmActionReasonLabel">Reason</label>
+          <input id="confirmActionReasonInput" type="text" autocomplete="off">
+          <div class="field-error" id="confirmActionError"></div>
+        </div>
       </div>
       <div class="confirm-action-footer">
-        <button type="button" class="btn" id="confirmActionCancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="confirmActionConfirm">Confirm</button>
+        <button type="button" class="btn" id="confirmActionCancelBtn">Cancel</button>
+        <button type="button" class="btn btn-primary" id="confirmActionOkBtn">Confirm</button>
       </div>
     </section>
   </div>
@@ -291,48 +290,40 @@
   <div id="calcPanel" class="calc-panel" hidden>
     <div class="calc-panel-header">
       <h3>Calculator</h3>
-      <div class="calc-panel-actions">
-        <button type="button" class="calc-clear-btn" id="calcClearBtn" title="Clear all lines">Clear</button>
-        <button type="button" class="modal-close" id="calcCloseBtn" aria-label="Close calculator">&#10005;</button>
-      </div>
+      <button type="button" class="icon-btn" id="calcCloseBtn" title="Close" aria-label="Close calculator">&#10005;</button>
     </div>
-    <div class="calc-lines" id="calcLines"></div>
-    <div class="calc-total-row">
+    <div class="calc-panel-body" id="calcLines"></div>
+    <div class="calc-total-bar">
+      <button type="button" class="calc-clear-btn" id="calcClearBtn" title="Clear all lines">Clear</button>
       <span>Total</span>
       <span class="calc-total-value" id="calcTotalValue">0</span>
     </div>
     <div class="calc-keypad" id="calcKeypad">
       <button type="button" class="calc-key calc-key-fn" data-action="paren-open">(</button>
       <button type="button" class="calc-key calc-key-fn" data-action="paren-close">)</button>
-      <button type="button" class="calc-key calc-key-fn" data-action="backspace" aria-label="Backspace">&#9003;</button>
       <button type="button" class="calc-key calc-key-fn" data-action="clear-line">C</button>
-
-      <button type="button" class="calc-key" data-action="digit" data-value="7">7</button>
-      <button type="button" class="calc-key" data-action="digit" data-value="8">8</button>
-      <button type="button" class="calc-key" data-action="digit" data-value="9">9</button>
-      <button type="button" class="calc-key calc-key-op" data-action="op" data-value="&#247;">&#247;</button>
-
-      <button type="button" class="calc-key" data-action="digit" data-value="4">4</button>
-      <button type="button" class="calc-key" data-action="digit" data-value="5">5</button>
-      <button type="button" class="calc-key" data-action="digit" data-value="6">6</button>
-      <button type="button" class="calc-key calc-key-op" data-action="op" data-value="&#215;">&#215;</button>
-
-      <button type="button" class="calc-key" data-action="digit" data-value="1">1</button>
-      <button type="button" class="calc-key" data-action="digit" data-value="2">2</button>
-      <button type="button" class="calc-key" data-action="digit" data-value="3">3</button>
-      <button type="button" class="calc-key calc-key-op" data-action="op" data-value="-">&#8722;</button>
-
-      <button type="button" class="calc-key calc-key-fn" data-action="percent">%</button>
-      <button type="button" class="calc-key" data-action="digit" data-value="0">0</button>
-      <button type="button" class="calc-key" data-action="digit" data-value=".">.</button>
-      <button type="button" class="calc-key calc-key-op" data-action="op" data-value="+">+</button>
-
+      <button type="button" class="calc-key calc-key-fn" data-action="backspace" aria-label="Backspace">&#9003;</button>
+      <button type="button" class="calc-key" data-value="7">7</button>
+      <button type="button" class="calc-key" data-value="8">8</button>
+      <button type="button" class="calc-key" data-value="9">9</button>
+      <button type="button" class="calc-key calc-key-op" data-value="/">&divide;</button>
+      <button type="button" class="calc-key" data-value="4">4</button>
+      <button type="button" class="calc-key" data-value="5">5</button>
+      <button type="button" class="calc-key" data-value="6">6</button>
+      <button type="button" class="calc-key calc-key-op" data-value="*">&times;</button>
+      <button type="button" class="calc-key" data-value="1">1</button>
+      <button type="button" class="calc-key" data-value="2">2</button>
+      <button type="button" class="calc-key" data-value="3">3</button>
+      <button type="button" class="calc-key calc-key-op" data-value="-">&minus;</button>
+      <button type="button" class="calc-key" data-value="0">0</button>
+      <button type="button" class="calc-key" data-value=".">.</button>
       <button type="button" class="calc-key calc-key-equals" data-action="equals">=</button>
+      <button type="button" class="calc-key calc-key-op" data-value="+">+</button>
     </div>
   </div>
 
-  <div id="toast" class="toast" hidden></div>
-  <div id="loader" class="loader-overlay" hidden><div class="spinner"></div></div>
+  <div class="loader" id="loader" hidden><div class="spinner"></div></div>
+  <div class="toast" id="toast" hidden></div>
 
   <?!= include('javascript'); ?>
 </body>
