@@ -1,7 +1,8 @@
 <!--
   reports.html
   Seven native ERP reports including Printable Sweet Factory & Damage Report
-  and Full Double-Entry Balance Sheet with Factory Inventory for Nobabi Sweets ERP.
+  and Full Double-Entry Balance Sheet with Factory Inventory & Gwala Dadon
+  for Nobabi Sweets ERP.
 -->
 
 <div class="toolbar">
@@ -354,7 +355,7 @@
 <div class="tab-panel" id="rptBalanceSheet" hidden>
   <p style="font-size:12px; color:var(--color-text-muted); margin:0 0 12px;">
     Full double-entry snapshot as of <strong id="rbAsOf">--</strong> &mdash; live balances across Cash, Bank, Shop Inventory,
-    Factory Inventory (Milk &amp; WIP), Receivables, Payables, Loans, Owner Capital, and lifetime Retained Earnings (Assets = Liabilities + Equity).
+    Factory Inventory (Milk &amp; WIP), Gwala Dadon Advances, Receivables, Payables, Loans, Owner Capital, and lifetime Retained Earnings (Assets = Liabilities + Equity).
   </p>
 
   <div class="card" style="margin-bottom:20px;">
@@ -364,6 +365,7 @@
     <div class="totals-row"><span>Mobile Banking</span><span class="v" id="rbMobileBanking">--</span></div>
     <div class="totals-row"><span>Shop Inventory (FIFO Cost)</span><span class="v" id="rbInventory">--</span></div>
     <div class="totals-row"><span>Factory Inventory (Milk &amp; WIP)</span><span class="v" id="rbFactoryInventory">--</span></div>
+    <div class="totals-row"><span>Gwala Dadon Advances (গোয়ালা দাদন)</span><span class="v" id="rbGwalaDadon">--</span></div>
     <div class="totals-row"><span>Customer Receivables (Due)</span><span class="v" id="rbCustReceivable">--</span></div>
     <div class="totals-row"><span>Supplier Advances / Credit</span><span class="v" id="rbSupAdvance">--</span></div>
     <div class="totals-row"><span>Vendor Receivables</span><span class="v" id="rbVendorReceivable">--</span></div>
@@ -676,6 +678,7 @@
       rptSet_('rbMobileBanking', rptMoney_(d.assets.mobileBanking));
       rptSet_('rbInventory', rptMoney_(d.assets.inventory));
       rptSet_('rbFactoryInventory', rptMoney_(d.assets.factoryInventory || 0));
+      rptSet_('rbGwalaDadon', rptMoney_(d.assets.gwalaDadonReceivable || 0));
       rptSet_('rbCustReceivable', rptMoney_(d.assets.customerReceivable || 0));
       rptSet_('rbSupAdvance', rptMoney_(d.assets.supplierAdvance || 0));
       rptSet_('rbVendorReceivable', rptMoney_(d.assets.vendorReceivable || 0));

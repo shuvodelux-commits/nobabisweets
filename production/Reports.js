@@ -6,9 +6,10 @@
  *
  * Extended for Nobabi Sweets ERP:
  *   - getBalanceSheetReport() includes Factory Inventory (Unconsumed Milk
- *     + Factory Sweets Stock + Factory Doi Stock) as a live Current Asset
- *     so Assets === Liabilities + Equity holds to 0.00 across all factory
- *     purchases, production batches, dispatches, and 4-way damages/reworks.
+ *     + Factory Sweets Stock + Factory Doi Stock) and Gwala Dadon Advances
+ *     as live Current Assets so Assets === Liabilities + Equity holds to
+ *     0.00 across all factory purchases, batches, dispatches, damages,
+ *     reworks, and Gwala Dadon advances/settlements.
  *   - getSweetFactoryReport() provides a printable date-range operational
  *     & damage/rework report.
  * ---------------------------------------------------------------------
@@ -1152,6 +1153,9 @@ function getBalanceSheetReport(token) {
     const factoryInventory = typeof getFactoryInventoryValue_ === 'function'
       ? getFactoryInventoryValue_()
       : 0;
+    const gwalaDadonReceivable = typeof getGwalaDadonTotalBalance_ === 'function'
+      ? getGwalaDadonTotalBalance_()
+      : 0;
 
     let customerReceivable = 0, customerAdvance = 0, openingCustomerNet = 0;
     getAllRows_('CUSTOMERS').forEach(function (c) {
@@ -1191,7 +1195,7 @@ function getBalanceSheetReport(token) {
     const ownerCapital = financeSummary.ownerCapital;
 
     const totalAssets = roundMoney_(
-      cash + bank + mobileBanking + inventory + factoryInventory +
+      cash + bank + mobileBanking + inventory + factoryInventory + gwalaDadonReceivable +
       customerReceivable + supplierAdvance + vendorReceivable +
       borrowerReceivable + lenderCredit + ownerAdvance
     );
@@ -1327,6 +1331,7 @@ function getBalanceSheetReport(token) {
         mobileBanking: mobileBanking,
         inventory: inventory,
         factoryInventory: factoryInventory,
+        gwalaDadonReceivable: gwalaDadonReceivable,
         customerReceivable: customerReceivable,
         supplierAdvance: supplierAdvance,
         vendorReceivable: vendorReceivable,
