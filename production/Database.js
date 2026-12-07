@@ -138,7 +138,7 @@ function invalidateDerivedCachesForSheet_(sheetKey) {
       FINANCE_TRANSACTIONS: true, CASH_BOOK: true, BANK_BOOK: true, BANK_TRANSFERS: true,
       STOCK_MOVEMENT: true,
       FACTORY_MILK_PURCHASES: true, FACTORY_SWEET_BATCHES: true, FACTORY_DOI_BATCHES: true,
-      FACTORY_DISPATCHES: true, DAMAGE_LOGS: true
+      FACTORY_DISPATCHES: true, DAMAGE_LOGS: true, GWALA_DADON: true
     }[sheetKey]) {
       nextDerivedCacheGeneration_('db:v2:derived:generation:daybook');
     }

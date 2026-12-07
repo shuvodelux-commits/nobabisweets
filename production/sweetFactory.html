@@ -1,6 +1,7 @@
 <!--
   sweetFactory.html
-  Nobabi Sweets (নবাবী সুইটস) — Interactive Factory, Dispatch & 4-Way Damage + Rework UI
+  Nobabi Sweets (নবাবী সুইটস) — Interactive Factory, Dispatch,
+  4-Way Damage + Rework, and Gwala Dadon (গোয়ালা দাদন) UI.
   Reuses native ERP shell, authToken, serverCall, withLoader, showToast,
   runConfirmedAction, and inherits the Royal Rose / Sweet Crimson rounded-button theme.
 -->
@@ -23,6 +24,7 @@
   <button type="button" class="tab-btn" data-sftab="sfDoi"><span class="tab-label">Doi Factory</span><span class="bn-hint">দই কারখানা</span></button>
   <button type="button" class="tab-btn" data-sftab="sfDispatch"><span class="tab-label">Dispatch to Shop</span><span class="bn-hint">দোকানে ডিসপাস</span></button>
   <button type="button" class="tab-btn" data-sftab="sfDamage"><span class="tab-label">Damage &amp; Rework</span><span class="bn-hint">ড্যামেজ ও রিওয়ার্ক</span></button>
+  <button type="button" class="tab-btn" data-sftab="sfDadon"><span class="tab-label">Gwala Dadon</span><span class="bn-hint">গোয়ালা দাদন</span></button>
 </div>
 
 <!-- =================================================================
@@ -345,7 +347,6 @@
      ================================================================= -->
 <div class="tab-panel" id="sfDamage" hidden>
   <div class="sf-two-col">
-    <!-- Factory Damage / Rework -->
     <div class="card" style="border-top:4px solid var(--color-danger);">
       <h3 style="font-size:14px; margin-bottom:10px;">Factory Damage / Rework <span class="bn-hint" style="display:inline;">— কারখানায় নষ্ট বা রিওয়ার্ক</span></h3>
       <div class="form-grid">
@@ -392,7 +393,6 @@
       </div>
     </div>
 
-    <!-- Shop Unsold Damage / Rework -->
     <div class="card" style="border-top:4px solid var(--color-warning);">
       <h3 style="font-size:14px; margin-bottom:10px;">Shop Unsold Damage / Rework <span class="bn-hint" style="display:inline;">— দোকানে অবিক্রীত মিষ্টি ও দই নষ্ট/রিওয়ার্ক</span></h3>
       <div class="form-grid">
@@ -428,7 +428,6 @@
     </div>
   </div>
 
-  <!-- Full Quantity & Rework Edit Modal -->
   <div class="modal-overlay" id="sfDmgEditModal" hidden>
     <div class="modal">
       <div class="modal-header">
@@ -496,6 +495,172 @@
   </div>
 </div>
 
+<!-- =================================================================
+     TAB 6: GWALA DADON & SETTLEMENT LEDGER (গোয়ালা দাদন ও বিল পরিশোধ)
+     ================================================================= -->
+<div class="tab-panel" id="sfDadon" hidden>
+  <div class="stat-grid">
+    <div class="stat-card" style="border-left:4px solid var(--color-primary);">
+      <div class="stat-label">Total Dadon Outstanding <span class="bn-hint">গোয়ালাদের কাছে মোট দাদন পাওনা</span></div>
+      <div class="stat-value" id="gdKpiTotalDadon">--</div>
+      <div class="sf-kpi-sub">Live Receivable Asset on Balance Sheet</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Total Milk Due Payable <span class="bn-hint">গোয়ালাদের বকেয়া দুধের বিল</span></div>
+      <div class="stat-value" id="gdKpiMilkPayable">--</div>
+      <div class="sf-kpi-sub">Current Supplier Payables</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Period Dadon Given <span class="bn-hint">এই সময়ে দাদন দেওয়া</span></div>
+      <div class="stat-value" id="gdKpiGiven">--</div>
+      <div class="sf-kpi-sub" id="gdKpiRefundedSub">Refunded: ৳0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Period Dadon Deducted <span class="bn-hint">বিল থেকে দাদন কর্তন</span></div>
+      <div class="stat-value" id="gdKpiDeducted">--</div>
+      <div class="sf-kpi-sub" id="gdKpiPaidSub">Cash/Bank Payout: ৳0</div>
+    </div>
+  </div>
+
+  <div class="sf-two-col">
+    <!-- 1. Give Dadon Advance OR Receive Refund -->
+    <div class="card">
+      <h3 style="font-size:14px; margin-bottom:10px;">1. Give Dadon Advance / Receive Refund <span class="bn-hint" style="display:inline;">— দাদন প্রদান বা ফেরত গ্রহণ</span></h3>
+      <div class="form-grid">
+        <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="gdAdvDate" type="date"></div>
+        <div>
+          <label>Entry Type <span class="bn-hint">লেনদেনের ধরন</span></label>
+          <select id="gdAdvType">
+            <option value="Advance Given">Give Dadon Advance (দাদন প্রদান)</option>
+            <option value="Dadon Refund">Receive Dadon Refund (দাদন নগদ ফেরত)</option>
+          </select>
+        </div>
+        <div class="full"><label>Gwala / Milk Supplier * <span class="bn-hint">গোয়ালা</span></label><select id="gdAdvSupplier"></select></div>
+        <div><label>Amount (৳) * <span class="bn-hint">টাকার পরিমাণ</span></label><input id="gdAdvAmount" type="number" min="0" step="0.01" placeholder="e.g. 20000"></div>
+        <div>
+          <label>Payment Method <span class="bn-hint">মাধ্যম</span></label>
+          <select id="gdAdvMethod">
+            <option value="Cash">Cash (নগদ)</option>
+            <option value="Bank">Bank (ব্যাংক)</option>
+            <option value="Mobile Banking">Mobile Banking (বিকাশ/নগদ)</option>
+          </select>
+        </div>
+        <div id="gdAdvBankWrap" class="full" hidden><label>Bank / MFS Account</label><select id="gdAdvBank"></select></div>
+        <div class="full"><label>Notes <span class="bn-hint">নোট</span></label><input id="gdAdvNotes" type="text" placeholder="e.g. Seasonal advance for daily milk supply"></div>
+      </div>
+      <div class="sf-actions-row">
+        <button type="button" class="btn btn-primary" id="gdAdvSaveBtn">Save Dadon Advance</button>
+      </div>
+    </div>
+
+    <!-- 2. Settle Milk Bill with Dadon Deduction -->
+    <div class="card" style="border-top:4px solid var(--color-primary);">
+      <h3 style="font-size:14px; margin-bottom:10px;">2. Settle Milk Bill + Deduct Dadon <span class="bn-hint" style="display:inline;">— দুধের বিল পরিশোধ ও দাদন কর্তন</span></h3>
+      <div class="form-grid">
+        <div><label>Date <span class="bn-hint">তারিখ</span></label><input id="gdSetDate" type="date"></div>
+        <div><label>Gwala / Milk Supplier * <span class="bn-hint">গোয়ালা</span></label><select id="gdSetSupplier"></select></div>
+        <div class="full" id="gdSetGwalaHint" style="font-size:12px; color:var(--color-primary-dark); font-weight:600;">Select a Gwala to see live Dadon &amp; Milk Due balances.</div>
+        <div><label>Deduct from Dadon (৳) <span class="bn-hint">দাদন থেকে কর্তন</span></label><input id="gdSetDeduct" type="number" min="0" step="0.01" value="0"></div>
+        <div><label>Cash / Bank Payout (৳) <span class="bn-hint">নগদ/ব্যাংক পরিশোধ</span></label><input id="gdSetCash" type="number" min="0" step="0.01" value="0"></div>
+        <div><label>Total Bill Settled (৳) <span class="bn-hint">মোট বিল সমন্বয়</span></label><input id="gdSetTotal" type="text" readonly></div>
+        <div>
+          <label>Payout Method <span class="bn-hint">পরিশোধের মাধ্যম</span></label>
+          <select id="gdSetMethod">
+            <option value="Cash">Cash (নগদ)</option>
+            <option value="Bank">Bank (ব্যাংক)</option>
+            <option value="Mobile Banking">Mobile Banking (বিকাশ/নগদ)</option>
+          </select>
+        </div>
+        <div id="gdSetBankWrap" class="full" hidden><label>Bank / MFS Account</label><select id="gdSetBank"></select></div>
+        <div><label>Bill Period From</label><input id="gdSetFrom" type="date"></div>
+        <div><label>Bill Period To</label><input id="gdSetTo" type="date"></div>
+        <div class="full"><label>Notes <span class="bn-hint">নোট</span></label><input id="gdSetNotes" type="text" placeholder="e.g. Weekly / Monthly milk bill settlement"></div>
+      </div>
+      <div class="sf-actions-row">
+        <button type="button" class="btn btn-primary" id="gdSetSaveBtn">Settle Milk Bill</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px;">
+    <h3 style="font-size:14px; margin-bottom:10px;">Per-Gwala Dadon &amp; Milk Due Summary <span class="bn-hint" style="display:inline;">— প্রতি গোয়ালার দাদন ও বকেয়া হিসাব</span></h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Gwala / Supplier</th>
+            <th class="num">Period Milk (Kg / ৳)</th>
+            <th class="num">Total Dadon Given</th>
+            <th class="num">Deducted / Refunded</th>
+            <th class="num">Live Dadon Balance</th>
+            <th class="num">Live Milk Due Payable</th>
+          </tr>
+        </thead>
+        <tbody id="gdGwalaSummaryBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="gdGwalaSummaryEmpty" hidden>No Gwala Dadon or milk due activity yet.</div>
+  </div>
+
+  <div class="card" style="margin-top:20px;">
+    <h3 style="font-size:14px; margin-bottom:10px;">Gwala Dadon Passbook <span class="bn-hint" style="display:inline;">— দাদন ও বিল পরিশোধের খতিয়ান</span></h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID / Date</th>
+            <th>Gwala</th>
+            <th>Entry Type</th>
+            <th class="num">Dadon Given (+)</th>
+            <th class="num">Dadon Deduct / Refund (-)</th>
+            <th class="num">Cash/Bank Paid</th>
+            <th class="num">Total Settled</th>
+            <th class="num">Dadon Balance</th>
+            <th>Method / Notes</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="gdPassbookBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="gdPassbookEmpty" hidden>No Dadon transactions in this date range.</div>
+  </div>
+
+  <!-- Edit Dadon Modal -->
+  <div class="modal-overlay" id="gdEditModal" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Edit Dadon Entry <span id="gdEditBadge"></span></h3>
+        <button type="button" class="modal-close" onclick="closeModal('gdEditModal')">&#10005;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="gdEditId">
+        <input type="hidden" id="gdEditType">
+        <div class="form-grid">
+          <div><label>Date</label><input id="gdEditDate" type="date"></div>
+          <div id="gdEditAmountWrap"><label>Amount (৳) *</label><input id="gdEditAmount" type="number" min="0" step="0.01"></div>
+          <div id="gdEditDeductWrap" hidden><label>Dadon Deduct (৳)</label><input id="gdEditDeduct" type="number" min="0" step="0.01"></div>
+          <div id="gdEditCashWrap" hidden><label>Cash / Bank Paid (৳)</label><input id="gdEditCash" type="number" min="0" step="0.01"></div>
+          <div>
+            <label>Payment Method</label>
+            <select id="gdEditMethod">
+              <option value="Cash">Cash (নগদ)</option>
+              <option value="Bank">Bank (ব্যাংক)</option>
+              <option value="Mobile Banking">Mobile Banking (বিকাশ/নগদ)</option>
+            </select>
+          </div>
+          <div id="gdEditBankWrap" hidden><label>Bank / MFS Account</label><select id="gdEditBank"></select></div>
+          <div class="full"><label>Notes</label><input id="gdEditNotes" type="text"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" onclick="closeModal('gdEditModal')">Cancel</button>
+        <button type="button" class="btn btn-primary" id="gdEditSaveBtn">Update Entry</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <style>
   #page-sweetFactory .sf-kpi-sub { font-size: 11px; color: var(--color-text-muted); margin-top: 4px; }
   #page-sweetFactory .sf-two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; }
@@ -512,6 +677,7 @@
   var sfState = {
     currency: '৳',
     data: null,
+    dadon: null,
     activeTab: 'sfOverview',
     dmgFilter: 'All',
     loaded: false
@@ -536,7 +702,7 @@
     var today = sfTodayIso_();
     if (!document.getElementById('sfFrom').value) document.getElementById('sfFrom').value = sfMonthStartIso_();
     if (!document.getElementById('sfTo').value) document.getElementById('sfTo').value = today;
-    ['sfSwMilkDate', 'sfSwBatchDate', 'sfDoiMilkDate', 'sfDoiBatchDate', 'sfDispDate', 'sfFDmgDate', 'sfSDmgDate'].forEach(function (id) {
+    ['sfSwMilkDate', 'sfSwBatchDate', 'sfDoiMilkDate', 'sfDoiBatchDate', 'sfDispDate', 'sfFDmgDate', 'sfSDmgDate', 'gdAdvDate', 'gdSetDate'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el && !el.value) el.value = today;
     });
@@ -548,9 +714,13 @@
       dateFrom: document.getElementById('sfFrom').value,
       dateTo: document.getElementById('sfTo').value
     };
-    return withLoader(serverCall('getSweetFactoryBootstrap', authToken, filters)).then(function (data) {
-      sfState.data = data;
-      sfState.currency = data.currencySymbol || '৳';
+    return withLoader(Promise.all([
+      serverCall('getSweetFactoryBootstrap', authToken, filters),
+      serverCall('getGwalaDadonSummary', authToken, filters)
+    ])).then(function (res) {
+      sfState.data = res[0];
+      sfState.dadon = res[1];
+      sfState.currency = (res[0] && res[0].currencySymbol) || '৳';
       sfState.loaded = true;
       sfRenderAll_();
     }).catch(function (err) {
@@ -613,12 +783,17 @@
     });
     sfSetOptions_('sfSwMilkSupplier', supOpts, '-- Cash / Walk-in Gwala --');
     sfSetOptions_('sfDoiMilkSupplier', supOpts, '-- Cash / Walk-in Gwala --');
+    sfSetOptions_('gdAdvSupplier', supOpts, '-- Select Gwala / Milk Supplier --');
+    sfSetOptions_('gdSetSupplier', supOpts, '-- Select Gwala / Milk Supplier --');
 
     var bankOpts = (d.bankAccounts || []).map(function (b) {
       return { value: b.id || b['Bank Account ID'], label: (b.name || b['Account Name']) + ' (' + (b.type || b['Account Type'] || 'Bank') + ')' };
     });
     sfSetOptions_('sfSwMilkBank', bankOpts, '-- Select Account --');
     sfSetOptions_('sfDoiMilkBank', bankOpts, '-- Select Account --');
+    sfSetOptions_('gdAdvBank', bankOpts, '-- Select Account --');
+    sfSetOptions_('gdSetBank', bankOpts, '-- Select Account --');
+    sfSetOptions_('gdEditBank', bankOpts, '-- Select Account --');
 
     var openSweetMilks = (d.openMilkPurchases || []).filter(function (m) { return m['Side'] === 'Sweets'; });
     var openDoiMilks = (d.openMilkPurchases || []).filter(function (m) { return m['Side'] === 'Doi'; });
@@ -636,7 +811,6 @@
       return { value: p['Product ID'], label: p['Product Name'] + ' (Shop Stock: ' + (p['Current Stock'] || 0) + ' ' + (p['Unit'] || 'kg') + ')' };
     }), '-- Select Existing Sweet or Type Custom --');
 
-    // Rework sweet dropdown options (default sweets + any Sweets products)
     var reworkSweetNames = (d.defaultSweets || []).map(function (x) { return x.name; });
     sweetProducts.forEach(function (p) {
       if (reworkSweetNames.indexOf(p['Product Name']) === -1) reworkSweetNames.push(p['Product Name']);
@@ -667,6 +841,7 @@
     sfRenderFactoryDamageDropdown_();
     sfRenderShopDamageDropdown_();
     sfRenderDamageTable_();
+    sfRenderDadonTab_();
   }
 
   function sfRenderMilkTable_() {
@@ -856,6 +1031,119 @@
         '</div></td>' +
       '</tr>';
     }).join('');
+  }
+
+  function sfRenderDadonTab_() {
+    var gd = sfState.dadon;
+    if (!gd) return;
+    var t = gd.totals || {};
+    document.getElementById('gdKpiTotalDadon').textContent = sfMoney_(t.totalDadonOutstanding || 0);
+    document.getElementById('gdKpiMilkPayable').textContent = sfMoney_(t.totalMilkPayable || 0);
+    document.getElementById('gdKpiGiven').textContent = sfMoney_(t.periodAdvanceGiven || 0);
+    document.getElementById('gdKpiRefundedSub').textContent = 'Refunded: ' + sfMoney_(t.periodRefunded || 0);
+    document.getElementById('gdKpiDeducted').textContent = sfMoney_(t.periodDeducted || 0);
+    document.getElementById('gdKpiPaidSub').textContent = 'Cash/Bank Payout: ' + sfMoney_(t.periodCashPaid || 0);
+
+    var gwalaList = gd.gwalaList || [];
+    document.getElementById('gdGwalaSummaryEmpty').hidden = gwalaList.length > 0;
+    document.getElementById('gdGwalaSummaryBody').innerHTML = gwalaList.map(function (g) {
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(g.supplierName) + '</strong>' + (g.phone ? '<br><small style="color:var(--color-text-muted);">' + escapeHtml(g.phone) + '</small>' : '') + '</td>' +
+        '<td class="num">' + g.periodMilkKg + ' kg<br><small>' + sfMoney_(g.periodMilkAmount) + '</small></td>' +
+        '<td class="num">' + sfMoney_(g.totalAdvanceGiven) + '</td>' +
+        '<td class="num">' + sfMoney_(g.totalDeducted) + ' / ' + sfMoney_(g.totalRefunded) + '</td>' +
+        '<td class="num"><span class="badge ' + (g.dadonBalance > 0 ? 'badge-warning' : 'badge-success') + '">' + sfMoney_(g.dadonBalance) + '</span></td>' +
+        '<td class="num"><strong>' + sfMoney_(g.milkDuePayable) + '</strong></td>' +
+      '</tr>';
+    }).join('');
+
+    var entries = gd.entries || [];
+    document.getElementById('gdPassbookEmpty').hidden = entries.length > 0;
+    document.getElementById('gdPassbookBody').innerHTML = entries.map(function (r) {
+      var id = r['Dadon ID'];
+      var type = r['Entry Type'] || 'Advance Given';
+      var typeBadge = type === 'Advance Given'
+        ? '<span class="badge badge-warning">Advance Given</span>'
+        : (type === 'Bill Settlement' ? '<span class="badge badge-success">Bill Settlement</span>' : '<span class="badge">Dadon Refund</span>');
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(id) + '</strong><br><small style="color:var(--color-text-muted);">' + escapeHtml(String(r['Date'] || '').slice(0, 10)) + '</small></td>' +
+        '<td>' + escapeHtml(r['Supplier Name'] || '') + '</td>' +
+        '<td>' + typeBadge + '</td>' +
+        '<td class="num">' + ((Number(r['Debit']) || 0) > 0 ? sfMoney_(r['Debit']) : '—') + '</td>' +
+        '<td class="num">' + ((Number(r['Credit']) || 0) > 0 ? sfMoney_(r['Credit']) : '—') + '</td>' +
+        '<td class="num">' + ((Number(r['Cash Paid']) || 0) > 0 ? sfMoney_(r['Cash Paid']) : '—') + '</td>' +
+        '<td class="num"><strong>' + ((Number(r['Total Settled']) || 0) > 0 ? sfMoney_(r['Total Settled']) : '—') + '</strong></td>' +
+        '<td class="num"><strong>' + sfMoney_(r['Balance After'] || 0) + '</strong></td>' +
+        '<td>' + escapeHtml(r['Payment Method'] || '') + '<br><small style="color:var(--color-text-muted);">' + escapeHtml(r['Notes'] || '') + '</small></td>' +
+        '<td><div class="sf-row-actions">' +
+          '<button type="button" class="btn btn-sm" onclick="gdOpenEditModal_(\'' + escapeHtml(id) + '\')">Edit</button>' +
+          '<button type="button" class="btn btn-sm btn-danger" onclick="gdDeleteEntry_(\'' + escapeHtml(id) + '\')">Delete</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+    gdUpdateSettlementHint_();
+  }
+
+  function gdUpdateSettlementHint_() {
+    var sid = document.getElementById('gdSetSupplier').value;
+    var hintEl = document.getElementById('gdSetGwalaHint');
+    if (!sid || !sfState.dadon) {
+      hintEl.textContent = 'Select a Gwala to see live Dadon & Milk Due balances.';
+      return;
+    }
+    var g = (sfState.dadon.gwalaList || []).filter(function (x) { return x.supplierId === sid; })[0];
+    var sup = (sfState.data && sfState.data.suppliers || []).filter(function (x) { return x['Supplier ID'] === sid; })[0];
+    var dadonBal = g ? g.dadonBalance : 0;
+    var milkDue = g ? g.milkDuePayable : (sup ? (Number(sup['Current Due']) || 0) : 0);
+    hintEl.textContent = 'Live Dadon Balance: ' + sfMoney_(dadonBal) + ' · Milk Due Payable: ' + sfMoney_(milkDue);
+  }
+
+  function gdUpdateSetTotal_() {
+    var deduct = parseFloat(document.getElementById('gdSetDeduct').value) || 0;
+    var cash = parseFloat(document.getElementById('gdSetCash').value) || 0;
+    document.getElementById('gdSetTotal').value = sfMoney_(deduct + cash);
+  }
+
+  function gdOpenEditModal_(id) {
+    var r = (sfState.dadon && sfState.dadon.entries || []).filter(function (x) { return x['Dadon ID'] === id; })[0];
+    if (!r) return;
+    var type = r['Entry Type'] || 'Advance Given';
+    document.getElementById('gdEditId').value = id;
+    document.getElementById('gdEditType').value = type;
+    document.getElementById('gdEditBadge').textContent = '— ' + id + ' (' + type + ')';
+    document.getElementById('gdEditDate').value = String(r['Date'] || '').slice(0, 10);
+    document.getElementById('gdEditNotes').value = r['Notes'] || '';
+
+    var isSettle = type === 'Bill Settlement';
+    document.getElementById('gdEditAmountWrap').hidden = isSettle;
+    document.getElementById('gdEditDeductWrap').hidden = !isSettle;
+    document.getElementById('gdEditCashWrap').hidden = !isSettle;
+    if (isSettle) {
+      document.getElementById('gdEditDeduct').value = r['Credit'] || 0;
+      document.getElementById('gdEditCash').value = r['Cash Paid'] || 0;
+    } else {
+      document.getElementById('gdEditAmount').value = type === 'Advance Given' ? (r['Debit'] || 0) : (r['Credit'] || 0);
+    }
+    var m = r['Payment Method'] === 'Bank' || r['Payment Method'] === 'Mobile Banking' ? r['Payment Method'] : 'Cash';
+    document.getElementById('gdEditMethod').value = m;
+    document.getElementById('gdEditBank').value = r['Bank Account ID'] || '';
+    document.getElementById('gdEditBankWrap').hidden = !(m === 'Bank' || m === 'Mobile Banking');
+    openModal('gdEditModal');
+  }
+
+  function gdDeleteEntry_(id) {
+    runConfirmedAction({
+      type: 'danger',
+      title: 'Delete & Reverse Dadon Entry ' + id + '?',
+      message: 'Reverses Cash/Bank movement, restores Supplier Due (if settlement), and recalculates the Gwala passbook.',
+      reason: { required: true, visible: true, label: 'Delete Reason *', placeholder: 'Reason for deleting' },
+      confirmLabel: 'Delete Entry'
+    }, function (reason) {
+      return withLoader(serverCall('deleteGwalaDadonEntry', authToken, id, reason)).then(function () {
+        showToast('Dadon entry ' + id + ' reversed.', 'success');
+        sfLoad();
+      });
+    }).catch(function (err) { showToast(err.message, 'error'); });
   }
 
   // ---------------- Form Math Helpers ----------------
@@ -1386,6 +1674,86 @@
     withLoader(serverCall('updateDamageLog', authToken, id, payload)).then(function () {
       closeModal('sfDmgEditModal');
       showToast('Damage / Rework ' + id + ' updated.', 'success');
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  // ---- Gwala Dadon Event Wiring ----
+  document.getElementById('gdAdvType').addEventListener('change', function () {
+    document.getElementById('gdAdvSaveBtn').textContent = this.value === 'Dadon Refund' ? 'Save Dadon Refund' : 'Save Dadon Advance';
+  });
+  document.getElementById('gdAdvMethod').addEventListener('change', function () {
+    document.getElementById('gdAdvBankWrap').hidden = !(this.value === 'Bank' || this.value === 'Mobile Banking');
+  });
+  document.getElementById('gdSetMethod').addEventListener('change', function () {
+    document.getElementById('gdSetBankWrap').hidden = !(this.value === 'Bank' || this.value === 'Mobile Banking');
+  });
+  document.getElementById('gdEditMethod').addEventListener('change', function () {
+    document.getElementById('gdEditBankWrap').hidden = !(this.value === 'Bank' || this.value === 'Mobile Banking');
+  });
+  document.getElementById('gdSetSupplier').addEventListener('change', gdUpdateSettlementHint_);
+  document.getElementById('gdSetDeduct').addEventListener('input', gdUpdateSetTotal_);
+  document.getElementById('gdSetCash').addEventListener('input', gdUpdateSetTotal_);
+
+  document.getElementById('gdAdvSaveBtn').addEventListener('click', function () {
+    var type = document.getElementById('gdAdvType').value;
+    var payload = {
+      date: document.getElementById('gdAdvDate').value,
+      supplierId: document.getElementById('gdAdvSupplier').value,
+      amount: document.getElementById('gdAdvAmount').value,
+      paymentMethod: document.getElementById('gdAdvMethod').value,
+      bankAccountId: document.getElementById('gdAdvBank').value,
+      notes: document.getElementById('gdAdvNotes').value
+    };
+    var fn = type === 'Dadon Refund' ? 'recordGwalaDadonRefund' : 'giveGwalaDadon';
+    withLoader(serverCall(fn, authToken, payload)).then(function (res) {
+      showToast((type === 'Dadon Refund' ? 'Dadon refund ' : 'Dadon advance ') + res.dadonId + ' saved.', 'success');
+      document.getElementById('gdAdvAmount').value = '';
+      document.getElementById('gdAdvNotes').value = '';
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.getElementById('gdSetSaveBtn').addEventListener('click', function () {
+    var payload = {
+      date: document.getElementById('gdSetDate').value,
+      supplierId: document.getElementById('gdSetSupplier').value,
+      dadonDeduct: document.getElementById('gdSetDeduct').value,
+      cashPaid: document.getElementById('gdSetCash').value,
+      paymentMethod: document.getElementById('gdSetMethod').value,
+      bankAccountId: document.getElementById('gdSetBank').value,
+      periodFrom: document.getElementById('gdSetFrom').value,
+      periodTo: document.getElementById('gdSetTo').value,
+      notes: document.getElementById('gdSetNotes').value
+    };
+    withLoader(serverCall('settleGwalaBillWithDadon', authToken, payload)).then(function (res) {
+      showToast('Settled ' + sfMoney_(res.totalSettled) + ' (' + res.dadonId + '). Remaining Dadon: ' + sfMoney_(res.dadonBalance), 'success');
+      document.getElementById('gdSetDeduct').value = '0';
+      document.getElementById('gdSetCash').value = '0';
+      document.getElementById('gdSetTotal').value = '';
+      document.getElementById('gdSetNotes').value = '';
+      sfLoad();
+    }).catch(function (err) { showToast(err.message, 'error'); });
+  });
+
+  document.getElementById('gdEditSaveBtn').addEventListener('click', function () {
+    var id = document.getElementById('gdEditId').value;
+    var type = document.getElementById('gdEditType').value;
+    var payload = {
+      date: document.getElementById('gdEditDate').value,
+      paymentMethod: document.getElementById('gdEditMethod').value,
+      bankAccountId: document.getElementById('gdEditBank').value,
+      notes: document.getElementById('gdEditNotes').value
+    };
+    if (type === 'Bill Settlement') {
+      payload.dadonDeduct = document.getElementById('gdEditDeduct').value;
+      payload.cashPaid = document.getElementById('gdEditCash').value;
+    } else {
+      payload.amount = document.getElementById('gdEditAmount').value;
+    }
+    withLoader(serverCall('updateGwalaDadonEntry', authToken, id, payload)).then(function () {
+      closeModal('gdEditModal');
+      showToast('Dadon entry ' + id + ' updated.', 'success');
       sfLoad();
     }).catch(function (err) { showToast(err.message, 'error'); });
   });

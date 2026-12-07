@@ -10,12 +10,14 @@
  *   - Factory Dispatch (FACTORY_DISPATCHES) — Factory -> Shop transfers
  *   - Factory Damage & Shop Damage (DAMAGE_LOGS) — suppresses linked
  *     DMG-* write-off rows in EXPENSES so damages never double-appear.
+ *   - Gwala Dadon (GWALA_DADON) — Advances, Bill Settlement Deductions,
+ *     and Cash/Bank Refunds with Bank Book deduplication & direct delete.
  * ---------------------------------------------------------------------
  */
 
 const DAY_BOOK_MODULES = [
   'Sales', 'Sales Return', 'Purchase', 'Purchase Return',
-  'Milk Purchase', 'Factory Dispatch', 'Factory Damage', 'Shop Damage',
+  'Milk Purchase', 'Gwala Dadon', 'Factory Dispatch', 'Factory Damage', 'Shop Damage',
   'Customer Payment', 'Customer Advance Refund', 'Supplier Payment',
   'Vendor Payment', 'Vendor Receipt', 'Expense', 'Finance',
   'Bank', 'Bank Transfer', 'Stock Adjustment'
@@ -27,6 +29,7 @@ const DAY_BOOK_DELETE_MAP = {
   'Purchase': 'purchase',
   'Purchase Return': 'purchase return',
   'Milk Purchase': 'milk purchase',
+  'Gwala Dadon': 'gwala dadon',
   'Factory Dispatch': 'factory dispatch',
   'Factory Damage': 'factory damage',
   'Shop Damage': 'shop damage',
@@ -43,6 +46,7 @@ const DAY_BOOK_OPEN_MAP = {
   'Purchase': 'purchase',
   'Purchase Return': 'returns',
   'Milk Purchase': 'sweetFactory',
+  'Gwala Dadon': 'sweetFactory',
   'Factory Dispatch': 'sweetFactory',
   'Factory Damage': 'sweetFactory',
   'Shop Damage': 'sweetFactory',
@@ -113,7 +117,7 @@ function dayBookPurchasePaymentMethod_(purchase) {
   return purchase['Payment Method'] || 'Cash';
 }
 
-function ownedReferences_(sales, purchases, expenses, custPayments, supPayments, financeTxns, bankTransfers, vendorTxns, milkPurchases) {
+function ownedReferences_(sales, purchases, expenses, custPayments, supPayments, financeTxns, bankTransfers, vendorTxns, milkPurchases, dadonEntries) {
   const owned = {};
   sales.forEach(function (s) { owned[s['Invoice ID']] = true; });
   purchases.forEach(function (p) { owned[p['Purchase ID']] = true; });
@@ -124,6 +128,7 @@ function ownedReferences_(sales, purchases, expenses, custPayments, supPayments,
   (bankTransfers || []).forEach(function (t) { owned[t['Transfer ID']] = true; });
   (vendorTxns || []).forEach(function (v) { if (v['Ledger ID']) owned[v['Ledger ID']] = true; });
   (milkPurchases || []).forEach(function (m) { if (m['Milk Purchase ID']) owned[m['Milk Purchase ID']] = true; });
+  (dadonEntries || []).forEach(function (d) { if (d['Dadon ID']) owned[d['Dadon ID']] = true; });
   return owned;
 }
 
@@ -314,6 +319,54 @@ function getDayBookTransactions(token, filters) {
       }));
     });
 
+    // ---------------- Nobabi Sweets: Gwala Dadon & Bill Settlements ----------------
+    const dadonEntries = getAllRows_('GWALA_DADON').filter(keep);
+    dadonEntries.forEach(function (gd) {
+      const d = del(gd);
+      const entryType = String(gd['Entry Type'] || 'Advance Given');
+      const method = String(gd['Payment Method'] || '');
+      const debit = Number(gd['Debit']) || 0;
+      const credit = Number(gd['Credit']) || 0;
+      const cashPaid = Number(gd['Cash Paid']) || 0;
+      const totalSettled = Number(gd['Total Settled']) || 0;
+
+      let cashIn = 0, cashOut = 0, bankIn = 0, bankOut = 0, desc = '';
+      if (entryType === 'Advance Given') {
+        if (!d.isDeleted && method === 'Cash') cashOut = debit;
+        else if (!d.isDeleted && isBankLikePaymentMethod_(method)) bankOut = debit;
+        desc = 'Dadon advance ' + debit + (gd['Notes'] ? ' — ' + gd['Notes'] : '');
+      } else if (entryType === 'Bill Settlement') {
+        if (!d.isDeleted && method === 'Cash') cashOut = cashPaid;
+        else if (!d.isDeleted && isBankLikePaymentMethod_(method)) bankOut = cashPaid;
+        desc = 'Bill settled ' + totalSettled + ' (Dadon deducted ' + credit + (cashPaid > 0 ? ', Paid ' + cashPaid : '') + ')' +
+          (gd['Notes'] ? ' — ' + gd['Notes'] : '');
+      } else {
+        if (!d.isDeleted && method === 'Cash') cashIn = credit;
+        else if (!d.isDeleted && isBankLikePaymentMethod_(method)) bankIn = credit;
+        desc = 'Dadon refund ' + credit + (gd['Notes'] ? ' — ' + gd['Notes'] : '');
+      }
+
+      rows.push(dayBookRow_({
+        ts: gd['Created At'] || gd['Date'],
+        date: safeDateOnly_(gd['Date']),
+        referenceNo: gd['Dadon ID'],
+        module: 'Gwala Dadon',
+        transactionType: entryType,
+        party: gd['Supplier Name'] || '',
+        description: desc,
+        paymentMethod: method,
+        cashIn: cashIn,
+        cashOut: cashOut,
+        bankIn: bankIn,
+        bankOut: bankOut,
+        createdBy: gd['Created By'] || '',
+        status: d.isDeleted ? 'Deleted' : 'Active',
+        isDeleted: d.isDeleted, deletedBy: d.deletedBy, deleteReason: d.deleteReason,
+        isBackdated: gd['Is Backdated'], backdatedDays: Number(gd['Backdated Days']) || 0, backdatedReason: gd['Backdated Reason'] || '',
+        sourceModule: 'Gwala Dadon', sourceId: gd['Dadon ID']
+      }));
+    });
+
     // ---------------- Nobabi Sweets: Factory -> Shop Dispatches ----------------
     getAllRows_('FACTORY_DISPATCHES').filter(keep).forEach(function (r) {
       const d = del(r);
@@ -433,8 +486,6 @@ function getDayBookTransactions(token, filters) {
     });
 
     // ---------------- Expenses ----------------
-    // Internal damage write-off expenses are already emitted above under
-    // 'Factory Damage' / 'Shop Damage' so skip them here to prevent duplicates.
     expenses.forEach(function (e) {
       if (damageRefSet[String(e['Reference No'] || '')]) return;
       const cancelled = e['Status'] === 'Cancelled';
@@ -518,7 +569,7 @@ function getDayBookTransactions(token, filters) {
     const owned = ownedReferences_(
       sales, purchases, expenses,
       custPayments.concat(custAdvanceRefunds), supPayments,
-      financeTxns, bankTransfers, vendorLedgerRows, milkPurchases
+      financeTxns, bankTransfers, vendorLedgerRows, milkPurchases, dadonEntries
     );
     const bankBookRows = getAllRows_('BANK_BOOK');
     const bankReversalTargets = {};

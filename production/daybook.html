@@ -204,6 +204,16 @@
       });
       return;
     }
+    if (row.deleteModule === 'gwala dadon') {
+      confirmDelete({
+        title: 'Delete & Reverse Gwala Dadon ' + (row.referenceNo || ''),
+        summary: summaryHtml,
+        fn: 'deleteGwalaDadonEntry',
+        args: [row.deleteId],
+        reloadPages: ['daybook', 'sweetFactory']
+      });
+      return;
+    }
     if (row.deleteModule === 'factory dispatch') {
       confirmDelete({
         title: 'Reverse Factory Dispatch ' + (row.referenceNo || ''),
@@ -335,6 +345,10 @@
       case 'Milk Purchase':
         goToPage('sweetFactory');
         if (typeof sfSwitchTab_ === 'function') sfSwitchTab_('sfOverview');
+        break;
+      case 'Gwala Dadon':
+        goToPage('sweetFactory');
+        if (typeof sfSwitchTab_ === 'function') sfSwitchTab_('sfDadon');
         break;
       case 'Factory Dispatch':
         goToPage('sweetFactory');
